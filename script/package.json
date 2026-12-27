@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json.schemastore.org/package",
+  "name": "@opencode/script",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "test": "bun test"
+  },
+  "dependencies": {
+    "semver": "^7.6.3",
+    "@imoycode/engine": "workspace:*"
+  },
+  "devDependencies": {
+    "sharp": "0.34.5",
+    "@types/bun": "catalog:",
+    "@types/semver": "^7.5.8",
+    "@tsconfig/bun": "catalog:",
+    "@opencode/protocol": "workspace:*",
+    "@opencode/httpapi-codegen": "workspace:*",
+    "@opencode/schema": "workspace:*",
+    "effect": "catalog:",
+    "@effect/platform-node": "catalog:"
+  },
+  "exports": {
+    ".": "./lib/index.ts",
+    "./highlights": "./lib/highlights.ts",
+    "./pack": "./lib/pack.ts",
+    "./native-arch": "./lib/native-arch.ts"
+  },
+  "private": true
+}

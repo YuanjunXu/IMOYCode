@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json.schemastore.org/package.json",
+  "name": "@imoy/design",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    "./themes": "./themes/index.ts",
+    "./themes/presets": "./themes/presets.ts",
+    "./themes/*.json": "./themes/presets/*.json",
+    "./themes/desktop-theme.schema.json": "./themes/desktop-theme.schema.json",
+    "./tokens": "./tokens/index.css",
+    "./tokens/v1": "./tokens/v1/index.css",
+    "./tokens/*": "./tokens/*",
+    "./icons": "./icons/index.ts",
+    "./icons/catalog": "./icons/catalog.ts",
+    "./icons/registry": "./icons/registry.ts",
+    "./icons/file": "./icons/file/choose-icon-name.ts",
+    "./file-icons/*": "./file-icons/*",
+    "./provider-icons/*": "./provider-icons/*",
+    "./app-icons/*": "./app-icons/*",
+    "./fonts/*": "./fonts/*",
+    "./motion": "./motion/index.ts",
+    "./motion/solid": "./motion/solid.ts",
+    "./motion/animations.css": "./motion/animations.css",
+    "./interactions": "./interactions/index.ts",
+    "./interactions/solid": "./interactions/solid.ts",
+    "./interactions/tuning": "./interactions/tuning.ts",
+    "./interactions/fields": "./interactions/motion-tuning-fields.ts",
+    "./interactions/spinner.css": "./interactions/spinner.css",
+    "./interactions/text-shimmer.css": "./interactions/text-shimmer/text-shimmer.css"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@tsconfig/bun": "catalog:",
+    "@types/bun": "catalog:",
+    "solid-js": "catalog:"
+  },
+  "peerDependencies": {
+    "solid-js": "^1.9.0"
+  },
+  "peerDependenciesMeta": {
+    "solid-js": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "fuzzysort": "catalog:",
+    "knobs": "npm:@kitlangton/knobs@0.4.0-next.22"
+  }
+}

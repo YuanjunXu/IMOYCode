@@ -1,0 +1,4 @@
+preload = ["../product/preload.ts", "@opentui/solid/preload"]
+
+[test]
+preload = ["../product/preload.ts", "@opentui/solid/preload"]

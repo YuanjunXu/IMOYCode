@@ -1,0 +1,88 @@
+{
+  "name": "imoy-vscode",
+  "displayName": "IMOY",
+  "description": "在 VS Code 中打开 IMOY 终端并引用当前文件或选区。",
+  "version": "0.1.0",
+  "private": true,
+  "publisher": "imoy",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YuanjunXu/IMOYCode"
+  },
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.94.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "imoy.openTerminal",
+        "title": "打开或切换到终端",
+        "category": "IMOY",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "imoy.openNewTerminal",
+        "title": "新建终端",
+        "category": "IMOY",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "imoy.addFilepathToTerminal",
+        "title": "插入当前文件或所选行引用",
+        "category": "IMOY"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "imoy.openNewTerminal",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "imoy.openTerminal",
+        "key": "ctrl+escape",
+        "mac": "cmd+escape"
+      },
+      {
+        "command": "imoy.openNewTerminal",
+        "key": "ctrl+shift+escape",
+        "mac": "cmd+shift+escape"
+      },
+      {
+        "command": "imoy.addFilepathToTerminal",
+        "key": "ctrl+alt+k",
+        "mac": "cmd+alt+k",
+        "when": "editorTextFocus"
+      }
+    ],
+    "configuration": {
+      "title": "IMOY",
+      "properties": {
+        "imoy.executablePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "本机 IMOY CLI 可执行文件的绝对路径。留空时使用 PATH 中的 imoy。"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "bun run typecheck && bun build ./src/extension.ts --target=node --format=cjs --external=vscode --outfile=dist/extension.js",
+    "test": "bun test ./test",
+    "package": "bun x --package @vscode/vsce@3.6.2 vsce package --no-dependencies --out dist"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.94.0",
+    "@types/node": "catalog:"
+  }
+}

@@ -1,0 +1,16 @@
+# Windows core.autocrlf breaks byte-for-byte comparisons of generated files.
+* text=auto eol=lf
+
+engine/packages/core/migration/**/snapshot.json linguist-generated
+engine/packages/core/src/database/migration.gen.ts linguist-generated
+engine/packages/core/src/models-dev/snapshot.txt linguist-generated
+engine/packages/core/src/database/schema.gen.ts linguist-generated
+engine/packages/protocol/openapi.json linguist-generated
+engine/packages/client/src/promise/generated/** linguist-generated
+engine/packages/client/src/effect/generated/** linguist-generated
+engine/packages/client/src/effect/api/** linguist-generated
+engine/packages/core/test/fixtures/pdf/*.pdf binary
+# OpenCode (Rune) vendored font license and PGO profiles.
+packages/desktop/apps/desktop/assets/fonts/IBMPlexMono-LICENSE.txt -text
+packages/desktop/apps/desktop/pgo/*.profdata binary
+packages/design/fonts/*.woff2 binary

@@ -1,0 +1,14 @@
+{
+  "active": "正在追蹤目標",
+  "clear": "清除",
+  "clearCommand": "清除目標",
+  "clearDescription": "忽略或清除目前工作階段的目標",
+  "dismiss": "忽略",
+  "pause": "暫停",
+  "paused": "目標已暫停",
+  "reached": "目標已達成",
+  "resume": "繼續",
+  "statusActive": "進行中",
+  "statusFinished": "已完成",
+  "statusPaused": "已暫停"
+}

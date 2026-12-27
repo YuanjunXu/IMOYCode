@@ -1,0 +1,19 @@
+{
+  "name": "@imoycode/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./database": "./src/database.ts",
+    "./server": "./src/server.ts",
+    "./flag": "./src/flag.ts",
+    "./slug": "./src/slug.ts"
+  },
+  "dependencies": {
+    "@opencode/sdk": "workspace:*",
+    "@opencode/core": "workspace:*",
+    "@opencode/server": "workspace:*",
+    "@opencode/util": "workspace:*"
+  }
+}

@@ -1,0 +1,49 @@
+# IMOY 设计资源
+
+`@imoy/design` 基于本机 OpenCode `v2.6.7` 的 `packages/ui`，源提交为 `e78283a2217c8c7501c5b45a4687ab1781f8e8c2`。本目录由产品独立维护，`engine:update` 不会覆盖它。
+
+## 更新资源
+
+在仓库根目录执行以下命令。生成过程只读取本仓库的文件。
+
+```powershell
+.\bun.ps1 run design:build
+.\bun.ps1 run design:check
+```
+
+`design:build` 更新有变化的图标索引、基础色阶、默认主题覆盖项、主题色样、雷达动画帧和[桌面主题文件](../desktop/apps/desktop/assets)。`design:check` 只读核对生成结果。修改桌面主题后重新构建桌面程序，Rune 继续使用原路径下的 JSON。
+
+默认主题 `oc-2.json` 的 `v2Overrides` 由 [V2 样式](tokens/theme.css)和[色板](tokens/colors.css)生成。浅色取自 `:root`，深色取自 `[data-color-scheme="dark"]`。修改浅色时一并核对显式的 `[data-color-scheme="light"]` 块。其余 46 个主题独立维护。
+
+| 修改内容 | 源文件与用途 |
+| --- | --- |
+| 基础配色 | [tokens](tokens) 提供 V2 色板和语义变量。[tokens/v1](tokens/v1) 保留旧版 CSS，按需单独引入。 |
+| 主题 | [themes/presets](themes/presets) 包含 47 套明暗配置。文件名与 `id` 一致，字段见[主题格式](themes/desktop-theme.schema.json)。 |
+| 桌面生成逻辑 | [theme.ts](../desktop/apps/desktop/tools/theme.ts) 从 V2 CSS 提取 `theme.json`。[themes.ts](../desktop/apps/desktop/tools/themes.ts) 解析预设生成 `themes.json`。默认主题 `oc-2` 的 V2 配色来自前者。 |
+| 通用图标 | [catalog.ts](icons/catalog.ts) 提供图稿和别名。[registry.ts](icons/registry.ts) 供 DOM 环境注册自定义图标。 |
+| 专用图标 | [文件](file-icons)和[供应商](provider-icons)索引由文件名生成。新增[应用图标](app-icons)时同步维护[应用映射](icons/app.ts)，其中 Zed 有独立深色图稿。 |
+| 动效 | [motion](motion) 提供弹簧、帧循环、滑块、减少动态效果和 DOM 动画。`motion/solid` 按需引入 SolidJS 适配器。 |
+| 交互逻辑 | [interactions](interactions) 提供自动滚动、文本及数字动效、图片手势、分栏调整、联想列表、提示与弹窗状态管理。 |
+
+## 使用入口
+
+```ts
+import { chooseIconName, fileIconPath, providerIconPath } from "@imoy/design/icons"
+import { resolveThemeV2, type DesktopTheme } from "@imoy/design/themes"
+import theme from "@imoy/design/themes/oc-2.json"
+
+const file = fileIconPath(chooseIconName("src/main.rs", "file", false))
+const provider = providerIconPath("anthropic")
+const colors = resolveThemeV2(theme as DesktopTheme)
+```
+
+图标路径相对本包根目录，例如 `file-icons/rust.svg`。静态资源可通过 `@imoy/design/file-icons/rust.svg` 等子路径引用。CSS 入口为 `@imoy/design/tokens`、`@imoy/design/tokens/v1` 和 `@imoy/design/motion/animations.css`。
+
+桌面和 WebGPU 继续共用 Rune 组件。TUI 保留 OpenTUI 和现有主题逻辑。此包未引入整套 SolidJS 页面或组件库，图标、附加字体和动效入口供后续功能选用。
+
+## 字体、音效与来源
+
+- [OpenCode 许可](LICENSE) 随源码保留。动效的原始来源见[模块说明](motion/README.md)。
+- [JetBrains Mono Nerd Font Mono](fonts/JetBrainsMonoNerdFontMono-Regular.woff2) 随附 [JetBrains Mono 2.304](fonts/JetBrainsMono-OFL.txt) 和 [Nerd Fonts 3.4.0](fonts/NerdFonts-LICENSE.txt) 的许可文件。上游原文见 [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono/blob/v2.304/OFL.txt) 和 [Nerd Fonts](https://github.com/ryanoasis/nerd-fonts/blob/v3.4.0/LICENSE)。
+- 上游 Inter 与[桌面现有文件](../desktop/apps/desktop/assets/fonts/InterVariable.ttf)内容一致，沿用[现有字体及许可](../desktop/apps/desktop/assets/fonts)。
+- [桌面音效](../desktop/apps/desktop/assets/sounds)保留 45 个 WAV，[终端音效](../tui/assets/audio)保留 5 个 MP3，现有加载路径不变。

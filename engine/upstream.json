@@ -1,0 +1,23 @@
+{
+  "repository": "https://github.com/anomalyco/opencode",
+  "tag": "v2.6.7",
+  "commit": "e78283a2217c8c7501c5b45a4687ab1781f8e8c2",
+  "packages": [
+    "ai",
+    "client",
+    "codemode",
+    "core",
+    "http-recorder",
+    "httpapi-codegen",
+    "plugin",
+    "plugin-browser",
+    "process-daemon",
+    "protocol",
+    "schema",
+    "sdk",
+    "server",
+    "simulation",
+    "util"
+  ],
+  "digest": "c90d2ec8668e8e309fee23d68a621993cea49387f321921a4a54b5558f0df253"
+}
