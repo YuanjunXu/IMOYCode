@@ -20,20 +20,7 @@ const MAX_THEMES_JSON_BYTES: u64 = 4 * 1024 * 1024;
 
 /// Bundled non-default theme `(id, name)` headers in `themes.json` picker order so saved theme
 /// preferences and the Appearance picker render immediately while tokens stay unloaded.
-static BUNDLED_HEADERS: &[(&str, &str)] = &[
-    ("alabaster", "Alabaster"), ("amoled", "AMOLED"), ("aura", "Aura"), ("ayu", "Ayu"),
-    ("carbonfox", "Carbonfox"), ("catppuccin", "Catppuccin"), ("catppuccin-frappe", "Catppuccin Frappe"), ("catppuccin-macchiato", "Catppuccin Macchiato"),
-    ("cobalt2", "Cobalt2"), ("cursor", "Cursor"), ("cyberdream", "Cyberdream"), ("dracula", "Dracula"),
-    ("dune", "Dune"), ("eink", "E-Ink"), ("espresso", "Espresso"), ("everforest", "Everforest"),
-    ("flexoki", "Flexoki"), ("github", "GitHub"), ("gruvbox", "Gruvbox"), ("kanagawa", "Kanagawa"),
-    ("lucent-orng", "Lucent Orng"), ("material", "Material"), ("matrix", "Matrix"), ("mercury", "Mercury"),
-    ("modus", "Modus"), ("monokai", "Monokai"), ("nightowl", "Night Owl"), ("nord", "Nord"),
-    ("one-dark", "One Dark"), ("onedarkpro", "One Dark Pro"), ("orng", "Orng"), ("osaka-jade", "Osaka Jade"),
-    ("oxocarbon", "Oxocarbon"), ("palenight", "Palenight"), ("poimandres", "Poimandres"), ("rosepine", "Rose Pine"),
-    ("sakura", "Sakura"), ("shadesofpurple", "Shades of Purple"), ("solarized", "Solarized"), ("synthwave84", "Synthwave '84"),
-    ("tokyonight", "Tokyonight"), ("vercel", "Vercel"), ("vesper", "Vesper"), ("vscode", "VS Code"),
-    ("witchhazel", "Witch Hazel"), ("zenburn", "Zenburn"),
-];
+use super::catalog::BUNDLED_HEADERS;
 
 enum CatalogState { Unloaded, Loading, Ready(Arc<str>), Failed }
 
@@ -79,7 +66,7 @@ fn default_oc2_tokens() -> Tokens {
 }
 
 fn bundled_info_list(default_tokens: Tokens) -> Vec<Arc<Info>> {
-    std::iter::once(Arc::new(Info { id: DEFAULT.into(), name: "OpenCode".into(), source: ThemeSource::Bundled, tokens: default_tokens }))
+    std::iter::once(Arc::new(Info { id: DEFAULT.into(), name: super::catalog::DEFAULT_NAME.into(), source: ThemeSource::Bundled, tokens: default_tokens }))
         .chain(BUNDLED_HEADERS.iter().map(|&(id, name)| Arc::new(Info { id: id.into(), name: name.into(), source: ThemeSource::Bundled, tokens: Tokens::Pending })))
         .collect()
 }
@@ -178,7 +165,7 @@ fn parse_fetched(raw: Arc<str>) -> Option<Vec<Arc<Info>>> {
     let asset = |range| Tokens::Asset { json: AssetJson::Fetched { raw: Arc::clone(&raw), range }, read: RwLock::new(None) };
     let default = list.iter().find(|(h, _)| h.id == DEFAULT).map_or_else(default_oc2_tokens, |(_, range)| asset(range.clone()));
     Some(
-        std::iter::once(Arc::new(Info { id: DEFAULT.into(), name: "OpenCode".into(), source: ThemeSource::Bundled, tokens: default }))
+        std::iter::once(Arc::new(Info { id: DEFAULT.into(), name: super::catalog::DEFAULT_NAME.into(), source: ThemeSource::Bundled, tokens: default }))
             .chain(list.into_iter().filter(|(h, _)| h.id != DEFAULT).map(|(h, range)| Arc::new(Info { id: h.id, name: h.name, source: ThemeSource::Bundled, tokens: asset(range) })))
             .collect(),
     )

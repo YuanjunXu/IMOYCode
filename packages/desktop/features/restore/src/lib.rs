@@ -77,7 +77,7 @@ pub struct ColdTranscript {
     pub older: bool,
 }
 /// Minimum sidebar width restored from global layout (`sidebar.rs`).
-pub const SIDEBAR_MIN: f32 = 136.0;
+pub const SIDEBAR_MIN: f32 = 192.0;
 /// Maximum sidebar width restored from global layout (`sidebar.rs`).
 pub const SIDEBAR_MAX: f32 = 640.0;
 

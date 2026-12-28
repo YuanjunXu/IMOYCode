@@ -160,8 +160,8 @@ pub(crate) fn collect_items(s: &App) -> Vec<SelectableItem> {
                 if sec.kind == SectionKind::Working && running_at_bottom { shelf_sections.push(i); } else { order_sections.push(i); }
             }
             order_sections.extend(shelf_sections);
-            for si in order_sections {
-                for r in &view.sections[si].rows {
+            for section in order_sections.into_iter().map(|i| &view.sections[i]).chain([&view.recent]) {
+                for r in &section.rows {
                     let Row::Session(sr) = r else { continue };
                     let away = sr.session.archived || sr.archived;
                     let hide = (!away).then(|| HideAction::UntilReply {

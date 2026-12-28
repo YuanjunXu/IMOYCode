@@ -1,6 +1,6 @@
 //! A side tab in the sections list: pixel-identical to vertical `TabStrip` (`tab_strip/tab.rs`):
 //! 28 pt tall, `px(8) gap(8)`, a 16 pt avatar, `section_head::row_font` (`13 pt / 440`, `400` when
-//! open or picked in dark mode) in `p.muted` (`p.text` when open, picked, or hovered) running the full pill width at rest, and an out-of-flow 20 pt status/close
+//! open or picked in dark mode) with the shared sidebar colours running the full pill width at rest, and an out-of-flow 20 pt status/close
 //! slot pinned 4 pt from the pill's end so inactive titles lose zero width.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -360,7 +360,7 @@ fn draft_avatar(p: &Pal, active: bool, shortcut: usize, show_hints: bool) -> El 
     if show_hints {
         return crate::icons::shortcut_badge(p, shortcut);
     }
-    icon(&crate::view::tab_strip::DRAFT_PENCIL, 16.0).key("tab-icon-face").color(if active { p.icon } else { p.icon_muted })
+    icon(&crate::view::tab_strip::DRAFT_PENCIL, 16.0).key("tab-icon-face").color(p.row_ink(active, p.icon_muted))
 }
 
 struct PillBuilt {
@@ -388,9 +388,10 @@ fn build_pill(
     preview_only: bool,
     bare: bool,
 ) -> PillBuilt {
+    let highlighted = m.active || m.picked;
     let avatar = match (m.draft, m.shortcut) {
-        (true, Some(n)) => draft_avatar(p, m.active, n, show_hints),
-        (true, None) => icon(&crate::view::tab_strip::DRAFT_PENCIL, 16.0).color(if m.active { p.icon } else { p.icon_muted }),
+        (true, Some(n)) => draft_avatar(p, highlighted, n, show_hints),
+        (true, None) => icon(&crate::view::tab_strip::DRAFT_PENCIL, 16.0).color(p.row_ink(highlighted, p.icon_muted)),
         (false, _) => crate::icons::tab_badge(s, p, m.face.project, project_label(m.face.project, m.face.dir), m.shortcut, show_hints),
     };
     let status = row_status(m).map(|st| status_mark(p, st));
@@ -415,7 +416,6 @@ fn build_pill(
     let draft_in_slot = show_draft && !has_status && !hover_none && !preview_only;
     let has_mark = has_status || draft_in_slot || slot_age.is_some();
     let show_draft = show_draft && !draft_in_slot;
-    let highlighted = m.active || m.picked;
     let font = super::super::section_head::row_font(p, highlighted);
     let ink = super::super::section_head::row_ink(p, highlighted);
     let make_label = || {
@@ -508,7 +508,7 @@ fn build_pill(
     let tail_box = || el().key("tail").pin(None, Some((super::ROW_H - SLOT) * 0.5), Some(SLOT_END), None).size(SLOT, SLOT);
     let tail = (!is_editing).then(|| match drag_count {
         Some(n) => Some(cut(row().key("drag-count").pin(None, Some(5.0), Some(SLOT_END), None).h(18.0).min_w(18.0).px(5.0)
-            .center().radius(9.0).fill(p.bg_accent).a11y_hidden().child(text(n.to_string()).font(BADGE_FONT).color(Color::WHITE)))),
+            .center().radius(9.0).fill(p.bg_accent).a11y_hidden().child(text(n.to_string()).font(BADGE_FONT).color(p.on_fill)))),
         None if preview_only => status.map(|st| cut(tail_box().child(in_slot(st)))),
         None => {
             let close_uid: Rc<str> = uid.map_or_else(|| Rc::from(m.uid), Rc::clone);
@@ -549,15 +549,7 @@ fn build_pill(
             }
         }
     }).flatten();
-    let fill = if m.active || lifted {
-        p.pressed
-    } else if m.marked {
-        p.hover
-    } else if m.picked {
-        super::look::pick_fill(p)
-    } else {
-        Color::TRANSPARENT
-    };
+    let fill = p.row_fill(highlighted || lifted || m.marked);
     let selection_ring = if p.forced { p.text } else { p.q.border_strong };
     // The marks after the title give way to the actions, as Recent's trail does.
     let give_way = |mark: El| match () {
@@ -578,7 +570,7 @@ fn build_pill(
     let pill = if two { pill.items_start().pt(6.0) } else { pill.center_y() };
     let pill = pill
         .radius(6.0)
-        .fill(if preview_only { p.bg_deep } else { Color::TRANSPARENT })
+        .fill(if preview_only { p.bg_base } else { Color::TRANSPARENT })
         .child(super::look::wash(fill))
         // The project's avatar leads only while its name isn't shown, as Recent's tile does.
         .children(has_avatar.then(|| el().size(16.0, 16.0).center().a11y_hidden().child(avatar)));
@@ -638,7 +630,7 @@ pub(super) fn preview_tab(
             .pin(Some(3.0), Some(3.0), Some(3.0), None)
             .h(row_h)
             .radius(6.0)
-            .fill(p.bg_deep)
+            .fill(p.bg_base)
             .box_shadow(Pal::ring_in(built.selection_ring))
             .a11y_hidden()
     });
@@ -693,7 +685,7 @@ fn build_tab_row(
     if m.raw_mark.is_some() || m.muted || show_draft {
         r = r.description(super::super::pins::row_description(m.raw_mark, m.muted, show_draft));
     }
-    let hover_bg = if m.active || hidden_by_preview || m.marked || is_editing { Color::TRANSPARENT } else { p.hover };
+    let hover_bg = p.row_hover(m.active || m.picked || hidden_by_preview || m.marked || is_editing);
     r = r
         .on_layout_tx(move |s: &mut App, r: [f32; 4], tx: &mut Tx| {
             tx.live_only();

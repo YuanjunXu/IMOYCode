@@ -105,12 +105,14 @@ pub(crate) fn open_menu(s: &mut App, g: Group, at: PopupAnchor, tx: &mut Tx) {
         }
         _ => {}
     }
-    if let Some(Place::Project(_)) = &g.place {
+    if let Some(Place::Project(project)) = &g.place {
         menu = menu.separator().item(Item::new("edit", t!("dialog.project.edit.title")));
         if can_reveal(s, &g.server) {
             menu = menu.item(Item::new("reveal", crate::view::location_card::reveal_label()));
         }
-        menu = menu.separator().item(Item::new("close", t!("common.close")));
+        if !crate::projects::catalog::is_default(&g.server, &project.directory) {
+            menu = menu.separator().item(Item::new("close", t!("common.close")));
+        }
     }
     tx.instant();
     popup::open(s, menu, at, tx, move |s: &mut App, picked, tx| {

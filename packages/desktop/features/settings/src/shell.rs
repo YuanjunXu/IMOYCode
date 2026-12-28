@@ -1,25 +1,20 @@
-//! The Settings screen (`settings/shell.tsx`, `navigation.tsx`, `settings.css`): the rail of
-//! pages beside the open page. At 1008 pt and wider the two sit where Home's columns do, centred
-//! in 1056 with 24 pt gutters (a 256 pt rail, and a 728 pt page column 28 past it whose cards
-//! are Home's 720); from 800 the rail narrows to 240; below that the rail gives way to a bar with Back and the page menu. The
-//! whole screen scrolls, the rail holding at its top, so the wheel anywhere moves the page.
+//! 设置分类和正文独立滚动，窄窗口改用顶部菜单。
 
 use std::cell::OnceCell;
 
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
-use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost};
-use rune::{Color, Drag, El, Phase, PointerButton, Tx, col, el, icon, row, text};
-use rune_theme_opencode::icons as ic;
 use opencode_ui::palette::Pal;
+use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost};
+use opencode_ui::widgets::{MIN_CONTENT_WIDTH, SHELL_GAP, SHELL_RADIUS, SIDEBAR_WIDTH, sidebar_item};
+use rune::{Drag, El, Phase, PointerButton, Tx, col, el, icon, row, text};
+use rune_theme_opencode::icons as ic;
 
 use crate::host::{PluginPageMeta, PluginSearchItem, ServerEntry, SettingsHost};
 use crate::pages::{self, Page};
 use crate::search;
 
-/// `tabs-v2-trigger`: 13 on 16 at 440, -0.04 tracking.
 const TAB: rune::TextStyle = opencode_ui::style::UI;
-const BACK: rune::TextStyle = opencode_ui::style::UI;
 /// A page row's hover lands immediately with no hover fade.
 const NAV_FADE: rune::Anim = opencode_ui::style::INSTANT;
 
@@ -144,7 +139,7 @@ trait ShellViewOps {
     fn narrow_bar(&self, p: &Pal, inset: f32, frame: &FrameData) -> El;
     fn search_field(&self, p: &Pal, narrow: bool) -> El;
     fn search_results(&self, p: &Pal, snap: &search::Snapshot<'_>) -> El;
-    fn nav(&self, p: &Pal, width: f32, height: f32, frame: &FrameData) -> El;
+    fn nav(&self, p: &Pal, frame: &FrameData) -> El;
     fn wire_key_preview(&self, root: El) -> El;
 }
 
@@ -165,8 +160,8 @@ impl<H: SettingsHost + PopupHost + 'static> ShellViewOps for H {
         search::results_with(self, p, snap)
     }
 
-    fn nav(&self, p: &Pal, width: f32, height: f32, frame: &FrameData) -> El {
-        nav(self, p, width, height, frame)
+    fn nav(&self, p: &Pal, frame: &FrameData) -> El {
+        nav(self, p, frame)
     }
 
     fn wire_key_preview(&self, root: El) -> El {
@@ -179,82 +174,26 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, size: (f32, f
     view_inner(s, s, p, size)
 }
 
+pub fn is_narrow(width: f32) -> bool {
+    width > 0.0 && width < 800.0
+}
+
 #[inline(never)]
 fn view_inner(s: &dyn SettingsHost, ops: &dyn ShellViewOps, p: &Pal, (width, height): (f32, f32)) -> El {
-    // `.settings-panel` (`padding-inline: 4px`) is the rows' container.
-    let narrow = width > 0.0 && width < 800.0;
+    let narrow = is_narrow(width);
     crate::note_panel_width(if narrow { width - 8.0 } else { 0.0 }, s.narrow_sm());
     let frame = FrameData::default();
     let resolved = pages::resolved_page(s);
     let content = ops.content_region(p, &resolved, &frame);
-    // The whole screen scrolls with no bar, as Desktop hides it.
-    let screen = |inner: El| {
-        opencode_ui::scroller::scroller("settings").hidden(
-            col()
-                .role("region")
-                .label_static(t!("command.category.settings"))
-                .focusable(true)
-                .tab_index(-1)
-                .no_focus_ring()
-                .scroll_margin(16.0)
-                .w_full()
-                .grow(1.0)
-                .shrink()
-                .min_h(0.0),
-            inner,
-        )
-    };
-    let page_root = || ops.wire_key_preview(col().key("settings-page").w_full().grow(1.0).shrink().min_h(0.0));
-
-    if narrow {
-        // `--settings-mobile-inner-inset`: 8 in a narrow window, else 16 (`settings.css:33`).
-        let inset = if s.narrow() { 8.0 } else { 16.0 };
-        let bar = ops.narrow_bar(p, inset, &frame);
-        let field = col().key("settings-search-list").w_full().child(ops.search_field(p, true));
-        let field = if search::active(s) && !s.settings_pages().find.collapsed_narrow {
-            let snap = frame.search_snapshot();
-            field.child(ops.search_results(p, &snap).max_h((height - 96.0).max(120.0)))
-        } else {
-            field
-        };
-        return page_root()
-            .child(bar)
-            .child(col().key("settings-sidebar").w_full().px(inset).py(8.0).child(field))
-            // The page sits at the wide layout's path (`#0/#0/settings-content`), so a control keeps
-            // keyboard focus while a layout switch or zoom moves the screen across 800.
-            .child(screen(row().w_full().px(inset).child(row().w_full().child(col().key("settings-content").w_full().min_w(0.0).child(content)))));
-    }
-    // `settings.css` (opencode#65998): at 1008+ Settings lines up with Home's 1056 box centred
-    // with 24 of padding each side (256 rail, content 28 past it and -4 into the end gutter so
-    // cards span Home's 720 sessions column). Across 800..1008 interpolate smoothly so resizing
-    // never snaps by 28 pt.
-    let t = if width <= 0.0 { 1.0 } else { ((width - 800.0) / (1008.0 - 800.0)).clamp(0.0, 1.0) };
-    let rail_w = 240.0 + 16.0 * t;
-    let pad_start = 0.0;
-    let pad_end = 12.0;
-    let margin = (12.0 + 16.0 * t, -4.0 * t);
-    let nav_w = rail_w - pad_start - pad_end;
-    let nav_inputs = nav_region_inputs(s, p, nav_w, height, &frame);
-    let rail = col()
-        .key("settings-sidebar")
-        .w(rail_w)
-        .pt(50.0)
-        .pb(48.0)
-        .pl(pad_start)
-        .pr(pad_end)
-        .sticky_top(0.0)
-        .child(rune::region_with("settings-nav", nav_inputs, || {
-            ops.nav(p, nav_w, height, &frame)
-        }));
-    let mut page = col()
-        .key("settings-content")
+    let root = ops.wire_key_preview(row().key("settings-page").w_full().grow(1.0).shrink().min_h(0.0).gap(SHELL_GAP));
+    let mut panel = panel_frame(p)
+        .key("settings-panel")
         .grow(1.0)
         .shrink()
         .min_w(0.0)
-        .max_w(728.0)
-        .ml(margin.0)
-        .mr(margin.1);
-    if tabpanel_visible(s) {
+        .clip_corners([SHELL_RADIUS; 4]);
+    let mut page = col().key("settings-content").w_full().min_w(0.0);
+    if !narrow && tabpanel_visible(s) {
         let has_tab = matches!(resolved, Page::Project(..))
             || page_in_groups(s, &resolved, frame.plugin_pages(s));
         if has_tab {
@@ -263,10 +202,48 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn ShellViewOps, p: &Pal, (width, hei
                 .labelled_by(format!("settings-nav-{}", resolved.id()));
         }
     }
-    let page = page.child(content);
-    page_root()
-        // `padding-inline: max(24px, calc((100% - 1056px) / 2 + 24px))`.
-        .child(screen(row().w_full().px(24.0).justify_center().child(row().w_full().max_w(1056.0 - 48.0).items_start().child(rail).child(page))))
+    let inset = if !narrow { 20.0 } else if s.narrow() { 8.0 } else { 16.0 };
+    let root = if narrow {
+        let mut field = col().key("settings-search-list").w_full().child(ops.search_field(p, true));
+        if search::active(s) && !s.settings_pages().find.collapsed_narrow {
+            field = field.child(ops.search_results(p, &frame.search_snapshot()).max_h((height - 96.0).max(120.0)));
+        }
+        panel = panel
+            .fill(p.bg_base)
+            .child(ops.narrow_bar(p, inset, &frame))
+            .child(col().key("settings-sidebar").w_full().px(inset).py(8.0).child(field));
+        root
+    } else {
+        let rail = sidebar_frame(p, width)
+            .key("settings-sidebar")
+            .role("navigation")
+            .label_static(t!("command.category.settings"))
+            .child(rune::region_with("settings-nav", nav_region_inputs(s, p, &frame), || ops.nav(p, &frame)));
+        root.child(rail)
+    };
+    // 切换宽窄布局时保留正文节点路径和输入焦点。
+    let viewport = col()
+        .role("region")
+        .label_static(t!("command.category.settings"))
+        .focusable(true)
+        .tab_index(-1)
+        .no_focus_ring()
+        .scroll_margin(16.0)
+        .w_full()
+        .grow(1.0)
+        .shrink()
+        .min_h(0.0);
+    let screen = opencode_ui::scroller::scroller("settings").hidden(viewport, page.px(inset).child(content));
+    root.child(panel.child(screen))
+}
+
+pub fn panel_frame(p: &Pal) -> El {
+    col().h_full().min_h(0.0).border(1.0, p.border).border_layout().radius(SHELL_RADIUS)
+}
+
+pub fn sidebar_frame(p: &Pal, width: f32) -> El {
+    let w = if width > 0.0 { SIDEBAR_WIDTH.min(width + 2.0 * SHELL_GAP - MIN_CONTENT_WIDTH) } else { SIDEBAR_WIDTH };
+    panel_frame(p).fill(p.bg_base).w(w - SHELL_GAP).px(9.0).pt(11.0).pb(9.0)
 }
 
 /// Isolates non-plugin Settings pages inside `rune::region_with("settings-content-body", ...)`
@@ -356,14 +333,13 @@ fn content_region_inputs(s: &dyn SettingsHost, p: &Pal, page: &Page, frame: &Fra
 /// Narrow untracked + structural inputs for `"settings-nav"` so plugin body ticks (such as
 /// `plugin:updater` advancing `updater::revision_untracked` or its own surface version) reuse the
 /// built navigation rail without rebuilding it.
-fn nav_region_inputs(s: &dyn SettingsHost, p: &Pal, width: f32, height: f32, frame: &FrameData) -> u64 {
+fn nav_region_inputs(s: &dyn SettingsHost, p: &Pal, frame: &FrameData) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
 
     let mut h = DefaultHasher::new();
     let pages = s.settings_pages();
     (
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
-        (width.to_bits(), height.to_bits()),
         opencode_i18n::locale().id(),
         opencode_ui::scroller::device_scale().to_bits(),
         (opencode_ui::style::touch_controls(), opencode_ui::style::hover_none()),
@@ -412,49 +388,48 @@ fn nav_region_inputs(s: &dyn SettingsHost, p: &Pal, width: f32, height: f32, fra
     h.finish()
 }
 
-/// `.settings-nav`: Back button, search, then page groups (`navigation.tsx`, `opencode#67970`).
-/// A project's pages have Back to projects and their tabs, without the search.
-fn nav<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, width: f32, height: f32, frame: &FrameData) -> El {
+/// 返回与搜索固定在顶部，分类列表占用剩余高度。
+fn nav<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, frame: &FrameData) -> El {
     let is_project = matches!(s.settings_pages().page, Page::Project(..));
     let show_back = is_project || !s.is_settings_window();
-    let header = show_back.then(|| back_button::<H>(p, is_project).mb(28.0));
-    if let Page::Project(dir, _) = &s.settings_pages().page {
-        let dir = dir.clone();
-        let tabs = pages::project::Tab::ALL
-            .iter()
-            .fold(col().key("settings-nav-group-0").role("tablist").label_static(t!("command.category.settings")).focus_group().w_full().gap(4.0), |c, tab| {
-                c.child(nav_item(s, p, &Page::Project(dir.clone(), *tab), frame))
-            });
-        return col()
-            .key("settings-nav")
-            .w(width)
-            .gap(16.0)
-            .children(header)
-            .child(col().key("settings-nav-groups").w_full().child(tabs));
-    }
-    let has_header = header.is_some();
-    let nav = col().key("settings-nav").w(width).gap(16.0).children(header);
-    let header_h = if has_header { 28.0 + 28.0 + 16.0 } else { 0.0 };
-    let room = |gap: f32| if height > 0.0 { (height - 50.0 - 48.0 - header_h - 28.0 - gap).max(120.0) } else { 480.0 };
-    let field = col().key("settings-search-list").w_full().child(search::field(s, p, false));
-    if search::active(s) {
-        let snap = frame.search_snapshot();
-        return nav.child(field.child(search::results_with(s, p, &snap).max_h(room(0.0))));
-    }
-    let nav = nav.child(field);
-    let room = room(16.0);
-    let groups = groups_with(s, frame.plugin_pages(s));
-    let content_h: f32 = groups.iter().map(|g| g.len() as f32 * 28.0 + g.len().saturating_sub(1) as f32 * 4.0).sum::<f32>()
-        + groups.len().saturating_sub(1) as f32 * 16.0;
-    let gutter = if content_h > room + 0.5 { 8.0 } else { 0.0 };
-    let mut list = col().key("settings-nav-list").role("tablist").label_static(t!("command.category.settings")).focus_group().w_full().pr(gutter).gap(16.0);
+    let mut nav = col().key("settings-nav").w_full().grow(1.0).shrink().min_h(0.0).gap(10.0)
+        .children(show_back.then(|| back_button::<H>(p, is_project, false)));
+    let groups = if let Page::Project(dir, _) = &s.settings_pages().page {
+        vec![pages::project::Tab::ALL.map(|tab| Page::Project(dir.clone(), tab)).into()]
+    } else {
+        let field = col().key("settings-search-list").w_full().child(search::field(s, p, false));
+        if search::active(s) {
+            let results = search::results_with(s, p, &frame.search_snapshot()).shrink().min_h(0.0);
+            return nav.child(field.grow(1.0).shrink().min_h(0.0).child(results));
+        }
+        nav = nav.child(field);
+        groups_with(s, frame.plugin_pages(s))
+    };
+    let mut list = col()
+        .key("settings-nav-list")
+        .role("tablist")
+        .label_static(t!("command.category.settings"))
+        .focus_group()
+        .w_full()
+        .gap(8.0);
     for (g, group) in groups.into_iter().enumerate() {
-        let items = group.iter().fold(col().key(format!("settings-nav-group-{g}")).w_full().gap(4.0), |c, page| c.child(nav_item(s, p, page, frame)));
+        if g > 0 {
+            list = list.child(el().w_full().h(1.0).fill(p.border_muted).a11y_hidden());
+        }
+        let items = col().key(format!("settings-nav-group-{g}")).w_full().gap(2.0)
+            .children(group.iter().map(|page| nav_item(s, p, page, frame)));
         list = list.child(items);
     }
+    let viewport = col().w_full().grow(1.0).shrink().min_h(0.0)
+        .scroll_fade(rune::ScrollFade::feather(12.0))
+        .scroll_margin(12.0);
     let groups = opencode_ui::scroller::scroller("settings-nav-groups")
-        .build::<H>(p, col().w_full().shrink().min_h(0.0).scroll_fade(rune::ScrollFade::feather(24.0)).scroll_margin(24.0), list);
-    nav.child(col().key("settings-nav-room").w_full().max_h(room).child(groups))
+        .build::<H>(p, viewport, list)
+        .chain_on_layout_tx(|s: &mut H, _, tx| {
+            tx.scroll_into_view(format!("settings-nav-{}", pages::resolved_page(s).id()));
+            tx.live_only();
+        });
+    nav.child(groups)
 }
 
 fn press_nav_item(host: &mut dyn SettingsHost, to: &Page, tx: &mut Tx) {
@@ -483,14 +458,13 @@ fn tabpanel_visible(s: &dyn SettingsHost) -> bool {
 fn nav_item<H: SettingsHost + 'static>(s: &H, p: &Pal, page: &Page, frame: &FrameData) -> El {
     let on = &pages::resolved_page(s) == page;
     let controls_panel = on && tabpanel_visible(s);
-    let ink = if on { p.text } else { p.muted };
     let label = label_with(s, page, frame);
     let to = page.clone();
     let pressed = page.clone();
-    row()
+    sidebar_item(p, glyph_with(s, page, frame), text(label.clone()), on)
         .key(format!("settings-nav-{}", page.id()))
         .role("tab")
-        .label(label.clone())
+        .label(label)
         .focusable(true)
         .focus_selected(on)
         .controls(if controls_panel {
@@ -498,24 +472,9 @@ fn nav_item<H: SettingsHost + 'static>(s: &H, p: &Pal, page: &Page, frame: &Fram
         } else {
             ""
         })
-        .w_full()
-        .h(28.0)
-        .px(6.0)
-        // `tabs-v2-trigger`'s gap is 8 (opencode#65998; measured next to official).
-        .gap(8.0)
-        .center_y()
-        .radius(6.0)
-        .focus_inset(p)
-        .fill(if on { p.layer3 } else { Color::TRANSPARENT })
-        // Under the pointer a row that isn't the open page takes `bg-layer-01` and the base ink,
-        // over 120 ms (`transition: background-color, color 120ms ease-in-out`).
-        .hover(if on { p.layer3 } else { p.layer1 })
-        .hover_group()
         .hover_motion(NAV_FADE, NAV_FADE)
         .on_press(move |s: &mut H, tx: &mut Tx| press_nav_item(s, &to, tx))
         .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| drag_nav_item(s, &pressed, d, tx))
-        .child(icon(glyph_with(s, page, frame), 16.0).color(ink).group_color(p.text))
-        .child(text(label).font(TAB).color(ink).group_color(p.text).truncate())
 }
 
 fn press_back(host: &mut dyn SettingsHost, project: bool, tx: &mut Tx) {
@@ -528,26 +487,25 @@ fn press_back(host: &mut dyn SettingsHost, project: bool, tx: &mut Tx) {
 }
 
 /// `.settings-back`: the arrow and "Back to app" ("Back to projects" on a project's pages).
-fn back_button<H: SettingsHost + 'static>(p: &Pal, project: bool) -> El {
+fn back_button<H: SettingsHost + 'static>(p: &Pal, project: bool, narrow: bool) -> El {
     let words = if project { t!("settings.backToProjects") } else { t!("settings.backToApp") };
-    row()
+    let button = if narrow {
+        row().h(28.0).px(6.0).gap(8.0).radius(6.0).self_start().focus_default(p)
+    } else {
+        row().w_full().h(38.0).px(12.0).gap(10.0).radius(10.0).focus_inset(p)
+    };
+    button
         .key("settings-back")
         .role("button")
         .label(words)
         .help(words)
         .help_keys([t!("common.key.esc")])
-        .h(28.0)
-        .px(6.0)
-        .gap(8.0)
         .center_y()
-        .radius(6.0)
-        .self_start()
-        .focus_default(p)
         .hover_group_focus()
         .hover(p.layer1)
         .on_press(move |s: &mut H, tx: &mut Tx| press_back(s, project, tx))
-        .child(icon(&ic::ARROW_LEFT, 16.0).mirror_in_rtl().color(p.muted).group_color(p.text))
-        .child(text(words).font(BACK).color(p.muted).group_color(p.text))
+        .child(icon(&ic::ARROW_LEFT, if narrow { 16.0 } else { 17.0 }).mirror_in_rtl().color(p.muted).group_color(p.text))
+        .child(text(words).font(TAB).color(p.muted).group_color(p.text).shrink().min_w(0.0).truncate())
 }
 
 fn build_narrow_menu(s: &dyn SettingsHost) -> Menu {
@@ -611,6 +569,6 @@ fn narrow_bar<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, inset: f32,
         .fill(p.bg_base)
         .border_sides([0.0, 0.0, 0.5, 0.0], p.border_muted)
         .border_layout()
-        .child(if show_back { back_button::<H>(p, is_project) } else { el() })
+        .child(if show_back { back_button::<H>(p, is_project, true) } else { el() })
         .child(actions)
 }

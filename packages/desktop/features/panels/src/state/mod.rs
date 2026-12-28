@@ -302,6 +302,7 @@ pub struct SideState {
     pub(crate) bottom_drag_h: Cell<Option<f32>>,
     /// One side panel open state shared across sessions while `sharedSidePanel` is on (#64950).
     pub shared_open: Option<bool>,
+    draft_visibility: Visibility,
     /// Last completed chat divider drag in this window, used until a session has its own size.
     pub(crate) default_session_width: Option<f32>,
     /// Sessions that mounted the side region while `shared_open` was true (transient, for smooth close).
@@ -324,6 +325,14 @@ pub struct SideState {
 }
 
 impl SideState {
+    pub fn preview_open(&self, root: &str, shared: bool) -> bool {
+        if shared {
+            self.shared_open == Some(true)
+        } else {
+            self.sessions.get(root).is_some_and(|st| st.visibility.open())
+        }
+    }
+
     /// Stable non-zero per-window slot identity used by retained presentation layers.
     #[inline]
     pub fn window_id(&self) -> u32 {
@@ -467,6 +476,7 @@ impl Default for SideState {
             resolved_gen: Cell::new(0),
             tabs_stamp: Cell::new(None),
             shared_open: None,
+            draft_visibility: Visibility::Unseen,
             default_session_width: None,
             shared_mounted: HashSet::new(),
             sessions: HashMap::new(),
@@ -562,18 +572,22 @@ pub fn find_panel(host: &dyn PanelsHost, plugin: &str) -> Option<PanelRegistrati
     all_panels(host).into_iter().find(|p| p.plugin == plugin)
 }
 
-/// The side region shows: open for the routed session, in a wide window (a narrow one folds
-/// it into its views and keeps it open for when the window widens, as Desktop's `sideVisible`).
+pub fn draft_preview_open(host: &dyn PanelsHost) -> bool {
+    if !host.draft_preview() { return false; }
+    if host.shared_side_panel() {
+        host.side().shared_open == Some(true)
+    } else {
+        host.side().draft_visibility.open()
+    }
+}
+
 pub fn side_open(host: &dyn PanelsHost) -> bool {
     side_stored_open(host) && !host.narrow()
 }
 
 /// Whether `session`'s side region is open, respecting `sharedSidePanel` (#64950).
 pub fn session_side_open(host: &dyn PanelsHost, session: &str) -> bool {
-    if host.shared_side_panel() {
-        return host.side().shared_open.unwrap_or(false);
-    }
-    host.side().sessions.get(host.panel_root(session)).is_some_and(|st| st.visibility.open())
+    host.side().preview_open(host.panel_root(session), host.shared_side_panel())
 }
 
 /// The routed session's side region is open, shown or folded away by a narrow window.
@@ -585,7 +599,7 @@ pub fn side_mounted(host: &dyn PanelsHost) -> bool {
     host.panel_session_id().is_some_and(|id| {
         if host.shared_side_panel() {
             let side = host.side();
-            side.shared_open.unwrap_or(false) || side.shared_mounted.contains(id)
+            side.shared_open == Some(true) || side.shared_mounted.contains(id)
         } else {
             host.side().sessions.get(id).is_some_and(|st| st.visibility.mounted())
         }

@@ -165,7 +165,11 @@ pub trait NarrowHost: opencode_kernel::AppEnv {
     fn new_session(&mut self, tx: &mut Tx) {
         let _ = tx;
     }
-    /// Opens Home (from the tabs drawer).
+
+    fn automation_icon(&self) -> &'static rune::Icon;
+    fn automations_shown(&self) -> bool;
+    fn open_automations(&mut self, tx: &mut Tx);
+    /// Opens the project overview.
     fn open_home(&mut self, tx: &mut Tx) {
         let _ = tx;
     }

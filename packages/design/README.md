@@ -11,19 +11,32 @@
 .\bun.ps1 run design:check
 ```
 
-`design:build` 更新有变化的图标索引、基础色阶、默认主题覆盖项、主题色样、雷达动画帧和[桌面主题文件](../desktop/apps/desktop/assets)。`design:check` 只读核对生成结果。修改桌面主题后重新构建桌面程序，Rune 继续使用原路径下的 JSON。
+`design:build` 更新有变化的图标索引、基础色阶、默认主题覆盖项、主题色样、[Rune 主题目录](../desktop/crates/opencode-ui/src/themes/catalog.rs)、雷达动画帧和[桌面主题文件](../desktop/apps/desktop/assets)。`design:check` 只读核对生成结果和界面配色。修改桌面主题后重新构建桌面程序，Rune 继续使用原路径下的 JSON。
 
-默认主题 `oc-2.json` 的 `v2Overrides` 由 [V2 样式](tokens/theme.css)和[色板](tokens/colors.css)生成。浅色取自 `:root`，深色取自 `[data-color-scheme="dark"]`。修改浅色时一并核对显式的 `[data-color-scheme="light"]` 块。其余 46 个主题独立维护。
+默认主题 `oc-2.json` 的 `v2Overrides` 由 [V2 样式](tokens/theme.css)和[色板](tokens/colors.css)生成。浅色取自 `:root`，深色取自 `[data-color-scheme="dark"]`。修改浅色时一并核对显式的 `[data-color-scheme="light"]` 块。其余 6 个主题独立维护。
 
 | 修改内容 | 源文件与用途 |
 | --- | --- |
 | 基础配色 | [tokens](tokens) 提供 V2 色板和语义变量。[tokens/v1](tokens/v1) 保留旧版 CSS，按需单独引入。 |
-| 主题 | [themes/presets](themes/presets) 包含 47 套明暗配置。文件名与 `id` 一致，字段见[主题格式](themes/desktop-theme.schema.json)。 |
+| 主题 | [themes/presets](themes/presets) 包含 7 套明暗配置。文件名与 `id` 一致，字段见[主题格式](themes/desktop-theme.schema.json)。 |
 | 桌面生成逻辑 | [theme.ts](../desktop/apps/desktop/tools/theme.ts) 从 V2 CSS 提取 `theme.json`。[themes.ts](../desktop/apps/desktop/tools/themes.ts) 解析预设生成 `themes.json`。默认主题 `oc-2` 的 V2 配色来自前者。 |
 | 通用图标 | [catalog.ts](icons/catalog.ts) 提供图稿和别名。[registry.ts](icons/registry.ts) 供 DOM 环境注册自定义图标。 |
 | 专用图标 | [文件](file-icons)和[供应商](provider-icons)索引由文件名生成。新增[应用图标](app-icons)时同步维护[应用映射](icons/app.ts)，其中 Zed 有独立深色图稿。 |
 | 动效 | [motion](motion) 提供弹簧、帧循环、滑块、减少动态效果和 DOM 动画。`motion/solid` 按需引入 SolidJS 适配器。 |
 | 交互逻辑 | [interactions](interactions) 提供自动滚动、文本及数字动效、图片手势、分栏调整、联想列表、提示与弹窗状态管理。 |
+
+## 配色一致性检查案例
+
+在仓库根目录运行 `.\bun.ps1 run design:check`。[检查脚本](../../script/lib/design-colors.ts) 逐一核对内置主题的浅色和深色模式，并检查主要控件是否使用共享样式。文字对比度至少为 4.5∶1，聚焦描边和强调按钮图标至少为 3∶1。失败时按提示定位主题和模式，或对应的 Rust 函数。
+
+用同一套主题在桌面端对照以下场景，再切换明暗模式复查。优先用橙色查看聚焦描边，用奶油色查看按钮前景和侧栏底色。
+
+| 操作 | 预期表现 |
+| --- | --- |
+| 在项目、最近会话、置顶、手动排序、自动化和设置之间切换 | 选中行底色和标题色一致，悬停选中项时颜色不叠加，普通会话行与侧栏融为一体。 |
+| 在首页、设置、模型筛选、自动化和选择弹窗中悬停、聚焦、输入、清空 | 空闲底色使用第二层背景色，透明度为 40%，悬停、聚焦或有内容时使用实色。聚焦时显示主题描边，结果选中行使用导航选中底色。 |
+| 打开设置，切换页面并滚动，再缩窄窗口 | 双栏时左侧保留底色，右侧面板透明，吸顶标题与窗口同色且遮住滚动内容。分组卡片和窄窗口单栏保留底色。 |
+| 在宽窗口和窄窗口查看新建会话按钮 | 按钮文字与加号使用主题指定的强调色前景。错误、警告等状态保留各自的语义色。 |
 
 ## 使用入口
 

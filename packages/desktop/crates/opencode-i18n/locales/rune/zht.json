@@ -909,7 +909,7 @@
   "rune.plugins.builtin.browser.description": "在工作階段側欄中瀏覽網頁。每個分頁都有獨立的網址列和選單，還可模擬裝置、查看歷史記錄、選取元素並加上註解，或讓代理程式操作瀏覽器。",
   "rune.plugins.builtin.btw.description": "使用 /btw 在獨立分頁中向目前的模型臨時提問，問答不會加入對話。",
   "rune.plugins.builtin.context.description": "查看工作階段中各類內容佔用的上下文比例、用量變化趨勢和來源明細。",
-  "rune.plugins.builtin.debug.description": "在偵錯列查看最近一輪的耗時和每秒產生的詞元數，使用動畫偵錯工具並產生堆積快照。本機版和測試版另提供記憶體診斷和外掛程式主控台。",
+  "rune.plugins.builtin.debug.description": "在偵錯列查看最近一輪的耗時和每秒產生的 token 數，使用動畫偵錯工具並產生堆積快照。本機版和測試版另提供記憶體診斷和外掛程式主控台。",
   "rune.plugins.builtin.details.description": "在工作階段頂端查看及切換 MCP 伺服器，查看伺服器的外掛程式、技能和目前工作階段的自動化任務。",
   "rune.plugins.builtin.file.description": "在「檔案」分頁中瀏覽工作區目錄並開啟檔案，也可在窄螢幕上查看檔案。",
   "rune.plugins.builtin.goal.description": "在輸入框上方查看 /goal 設定的目標、目前狀態和最近一次狀態變更的原因。可暫停、繼續或清除目標。",

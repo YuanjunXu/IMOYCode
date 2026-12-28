@@ -193,9 +193,7 @@ impl binding::Service for BrowserServiceHost {
     fn selected(&self, ctx: &mut HostCtx<'_>, sid: Option<String>) -> JsResult<Option<HostHandle<spec::BrowserTab>>> {
         resolve_tab_handle(ctx, "Browser.Selected", |app, scope| {
             let sid = scope.target_session(app, sid.as_deref())?;
-            let open = app.kernel.slots.get(&crate::panels::SIDE).sessions.get(app.panel_root(&sid))
-                .is_some_and(|st| st.visibility.open())
-                && !app.narrow();
+            let open = !app.narrow() && crate::panels::state::session_side_open(app, &sid);
             // An agent's tool hears of its own session's tab; the pane's chrome of the tab on the page,
             // whichever session of the family owns it (a subagent draws on its root's strip).
             let selected = if scope.tool_sid.is_some() {
@@ -570,7 +568,7 @@ pub fn version(app: &App) -> u64 {
         side.active_pane_focus,
         app.active_browser_tab_id(),
         editor_focused,
-        app.panel_session_id().and_then(|sid| side.sessions.get(sid)).map(|st| st.visibility.open()),
+        app.panel_session_id().map(|sid| side.preview_open(sid, app.settings.shared_side_panel)),
     )
         .hash(&mut h);
     let out = h.finish();

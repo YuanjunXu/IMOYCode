@@ -909,7 +909,7 @@
   "rune.plugins.builtin.browser.description": "在会话侧栏中浏览网页。每个标签页都有独立的地址栏和菜单，还可模拟设备、查看历史记录、选取元素并添加批注，或让智能体操作浏览器。",
   "rune.plugins.builtin.btw.description": "使用 /btw 在单独的标签页中向当前模型临时提问，问答不会加入会话。",
   "rune.plugins.builtin.context.description": "查看会话中各类内容占用的上下文比例、用量变化趋势和来源明细。",
-  "rune.plugins.builtin.debug.description": "在调试栏查看最近一轮的耗时和每秒生成的词元数，使用动画调试工具并生成堆快照。本地版和测试版还提供内存诊断和插件控制台。",
+  "rune.plugins.builtin.debug.description": "在调试栏查看最近一轮的耗时和每秒生成的 token 数，使用动画调试工具并生成堆快照。本地版和测试版还提供内存诊断和插件控制台。",
   "rune.plugins.builtin.details.description": "在会话顶部查看和切换 MCP 服务器，查看服务器的插件、技能和当前会话的自动化任务。",
   "rune.plugins.builtin.file.description": "在“文件”标签页中浏览工作区目录并打开文件，也可在窄屏上查看文件。",
   "rune.plugins.builtin.goal.description": "在输入框上方查看 /goal 设置的目标、当前状态和最近一次状态变化的原因。可暂停、继续或清除目标。",

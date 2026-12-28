@@ -10,6 +10,7 @@ use opencode_kit::client::Request;
 use opencode_kit::servers::ServerKey;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::projects::catalog::local_default;
 use crate::settings::{StartIn, Worktree};
 use crate::{App, Source};
 
@@ -304,6 +305,7 @@ pub(crate) fn answered(s: &mut App, seq: u64, directory: String) {
     if !take_matching_seq(s, &server, seq) {
         return;
     }
+    let directory = local_default(s).map_or(directory, str::to_owned);
     if directory.is_empty() {
         let has_directory = s
             .kernel
@@ -324,7 +326,7 @@ pub(crate) fn answered(s: &mut App, seq: u64, directory: String) {
     crate::connect::picker_reads::set_server_directory(s, &directory);
     // Web has no local home. Its first draft can open without a directory before the
     // server replies, even when that server already lists projects.
-    if is_first && crate::arg("--directory").is_none() {
+    if is_first && crate::arg("--directory").is_none() && !in_closed_project(s, &directory) {
         let home = (*s.home).clone();
         let fallback = s.projects.is_empty();
         let pending = |dir: &str| dir.is_empty() || (fallback && dir == home);
@@ -357,15 +359,31 @@ fn is_home_dir(home: &str, dir: &str) -> bool {
     !home.is_empty() && !dir.is_empty() && opencode_kit::path::same_directory(home, dir)
 }
 
-/// Resolves the initial draft directory for `App::resolve_landing` when `default_dir` is empty
-/// or still the implicit home fallback (with no `--directory`), delegating to [`resolve`] so
-/// `StartIn` and `Worktree` match `App::new_session`.
-pub(crate) fn resolve_landing(s: &mut App) -> Option<String> {
-    if crate::arg("--directory").is_some() || !s.live() {
-        return None;
+fn in_closed_project(s: &App, dir: &str) -> bool {
+    !s.project_state.closed.is_empty() && s.project_at(dir).is_some_and(|p| s.is_project_closed(&p.id))
+}
+
+// 旧草稿、后台服务和已关闭项目都不决定下一次新建会话的位置。
+fn implicit_directory(s: &App, dir: Option<String>) -> Option<String> {
+    let current = dir.as_deref().unwrap_or(&s.default_dir);
+    if let Some(default) = local_default(s) {
+        return match s.project_at(current) {
+            Some(project) if s.is_project_closed(&project.id) => Some(default.to_owned()),
+            None if crate::arg("--directory").is_none() => Some(default.to_owned()),
+            _ => dir,
+        };
     }
-    if !s.default_dir.is_empty() && !is_home_dir(&s.home, &s.default_dir) {
-        return None;
+    if in_closed_project(s, current) {
+        return Some(s.last_used_project().map(|p| p.directory.clone()).unwrap_or_default());
+    }
+    dir
+}
+
+pub(crate) fn resolve_landing(s: &mut App) -> Option<String> {
+    if crate::arg("--directory").is_some() || !s.live()
+        || (!s.default_dir.is_empty() && !is_home_dir(&s.home, &s.default_dir))
+    {
+        return implicit_directory(s, None);
     }
     let here = crate::projects::home::selected_directory(s)
         .filter(|d| !d.is_empty())
@@ -377,11 +395,13 @@ pub(crate) fn resolve_landing(s: &mut App) -> Option<String> {
                 .filter(|d| !d.is_empty())
                 .map(|d| Here::Page(d.to_owned()))
         });
-    resolve(s, here).filter(|d| !d.is_empty())
+    let dir = resolve(s, here).filter(|d| !d.is_empty());
+    implicit_directory(s, dir)
 }
 
 /// The default directory of the server the turn works against.
 pub(crate) fn server_directory(s: &App) -> Option<&str> {
+    if let Some(dir) = local_default(s) { return Some(dir); }
     s.kernel.slots.get(&SERVER_DIRECTORIES).dirs.get(&crate::servers::runtime::current()).map(String::as_str)
 }
 
@@ -421,7 +441,7 @@ pub(crate) fn resolve_for_new_session(s: &mut App, here: Option<Here>, defer_on_
     let (dir, asked_seq) = resolve_inner(s, here);
     let Some(seq) = asked_seq.filter(|_| dir.is_none() && defer_on_wait && !s.window.is_settings()) else {
         cancel_pending_new_session(s);
-        return dir;
+        return implicit_directory(s, dir);
     };
     step_retry(s, RetryEvent::Begin { server: crate::servers::runtime::current(), seq });
     None
@@ -461,7 +481,7 @@ pub(crate) fn no_project(s: &App) -> bool {
 
 /// Only substitute scratch for a missing current project. An explicit default directory wins.
 pub(crate) fn scratch_default(s: &App) -> bool {
-    s.settings.start_in == StartIn::Project && no_project(s)
+    local_default(s).is_none() && s.settings.start_in == StartIn::Project && no_project(s)
 }
 
 #[derive(Clone, Copy)]

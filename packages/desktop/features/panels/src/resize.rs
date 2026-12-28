@@ -52,6 +52,10 @@ impl Resize {
         self.phase == ResizePhase::Active
     }
 
+    pub(crate) fn live_value(&self) -> Option<f32> {
+        self.drag.get().current_value()
+    }
+
     fn step_inner(&self, event: SplitDragEvent, cfg: &SplitDragConfig) -> SplitDragEffects {
         let mut st = self.drag.get();
         let effects = split_drag::step(&mut st, event, cfg);
@@ -398,7 +402,14 @@ fn step_resize_drag_dyn(
                 return StepOutcome::Unchanged;
             };
             let prev = {
-                let Some(sid) = host.panel_session_id() else { return StepOutcome::Unchanged };
+                let Some(sid) = host.panel_session_id() else {
+                    // 新对话尚无会话记录，拖动中的宽度直接取自 SplitDragState。
+                    return if matches!(axis, DragAxis::Chat) && host.draft_preview() {
+                        StepOutcome::LiveMoved(mapped)
+                    } else {
+                        StepOutcome::Unchanged
+                    };
+                };
                 let root = host.panel_root(sid);
                 let live_drag = &host.side().live_drag;
                 let current = live_drag.get(axis, root).unwrap_or(stored);
@@ -439,10 +450,15 @@ fn step_resize_drag_dyn(
             let pending = host.side().live_drag.take(axis);
             // Only a released chat divider with a live value changes the window default.
             // A click, cancelled drag or programmatic resize leaves it alone.
-            if matches!(axis, DragAxis::Chat) && !cancelled
-                && let Some((_, Some(width))) = &pending
-            {
-                host.side_mut().default_session_width = Some(*width);
+            if matches!(axis, DragAxis::Chat) && !cancelled {
+                let width = match (&pending, effect) {
+                    (Some((_, width)), _) => *width,
+                    (None, Some(SplitDragEffect::Commit { value, changed: true })) if host.draft_preview() => Some(value),
+                    _ => None,
+                };
+                if let Some(width) = width {
+                    host.side_mut().default_session_width = Some(width);
+                }
             }
             let commit = match effect {
                 Some(SplitDragEffect::Cancel { .. }) => (stored.map(f32::to_bits) != was.map(f32::to_bits))

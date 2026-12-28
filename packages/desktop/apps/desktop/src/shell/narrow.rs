@@ -402,6 +402,18 @@ impl NarrowHost for App {
         App::new_session(self, tx);
     }
 
+    fn automation_icon(&self) -> &'static rune::Icon {
+        &crate::automations::CLOCK
+    }
+
+    fn automations_shown(&self) -> bool {
+        matches!(*self.route, crate::Route::Automations) && !self.settings_open()
+    }
+
+    fn open_automations(&mut self, tx: &mut Tx) {
+        crate::automations::open(self, tx);
+    }
+
     fn open_home(&mut self, tx: &mut Tx) {
         App::open_home(self, tx);
     }
@@ -475,10 +487,10 @@ pub fn narrow(s: &App) -> bool {
     s.layout.narrow.is_narrow() && s.fixture_run.stage.is_none()
 }
 
-/// The side-tabs or inbox sidebar shows: its layout has one, and the window is wide.
+/// 设置页使用自己的导航，不改变主侧栏的展开状态。
 #[inline]
 pub fn shows_sidebar(s: &App) -> bool {
-    s.tab_layout().has_sidebar() && !narrow(s)
+    s.tab_layout().has_sidebar() && !narrow(s) && !s.settings_open()
 }
 
 /// The timeline's column in a narrow window: edge to edge, 1 px in from each side, less `px-4`.

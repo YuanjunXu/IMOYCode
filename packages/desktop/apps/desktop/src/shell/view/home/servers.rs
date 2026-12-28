@@ -78,9 +78,9 @@ fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool)
     let incompatible = v.incompatible();
     let dimmed = !healthy && !incompatible;
     let can_toggle = healthy && !projects_of(s, v).is_empty();
-    let (rest, hovered) = if selected { (p.layer3, p.layer3) } else { (p.bg_base, p.layer1) };
+    let hovered = p.row_hover_surface(selected);
     let surface = |c: Color| if dimmed { c.alpha(c.a * 0.6) } else { c };
-    let shown = if menu_open { hovered } else { rest };
+    let shown = if selected || menu_open { hovered } else { p.bg_base };
 
     let chevron_key = key.clone();
     let chevron = el()
@@ -107,7 +107,7 @@ fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool)
         .gap(4.0)
         .center_y()
         .opacity(if dimmed { 0.6 } else { 1.0 })
-        .child(text(v.label.clone()).key("name").font(UI).color(if selected { p.text } else { p.muted }).group_color(p.text).shrink().min_w(0.0).truncate().dir(rune::Direction::Auto));
+        .child(text(v.label.clone()).key("name").font(UI).color(p.row_ink(selected, p.muted)).group_color(p.row_ink(selected, p.text)).shrink().min_w(0.0).truncate().dir(rune::Direction::Auto));
     if let Some(badge) = v.conn.label() {
         // `rounded-[3px] border px-1 py-0.5 text-[9px] leading-none text-muted`.
         label = label.child(

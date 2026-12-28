@@ -173,10 +173,11 @@ pub(crate) fn apply_hide(s: &mut App, server: &opencode_kit::servers::ServerKey,
     true
 }
 
-pub(super) fn inline_actions(p: &Pal, sr: &SessionRow, actions: &[RowAction], always_show: bool, lane_h: f32) -> Option<El> {
+pub(super) fn inline_actions(p: &Pal, sr: &SessionRow, uid: &str, actions: &[RowAction], always_show: bool, lane_h: f32) -> Option<El> {
     // Pin out of flow at the end of the first line, the last button centred on the status column,
     // so 22 pt buttons never grow the row or move the columns they cover.
-    let pinned = action_bar(p, &ActionRow::of(sr), actions)?.pin(None, Some((lane_h - ACTION_BTN) * 0.5), Some(-STATUS_OVERHANG), None);
+    let target = ActionRow { uid, ..ActionRow::of(sr) };
+    let pinned = action_bar(p, &target, actions)?.pin(None, Some((lane_h - ACTION_BTN) * 0.5), Some(-STATUS_OVERHANG), None);
     Some(if always_show { pinned } else { pinned.group_opacity(0.0, 1.0) })
 }
 

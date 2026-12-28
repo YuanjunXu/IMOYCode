@@ -426,7 +426,9 @@ impl App {
             done.info = true;
             done.project = true;
         }
-        if ty == "project.updated" && let Some(mut updated) = opencode_kit::model::parse_project(data) {
+        if ty == "project.updated" && let Some(mut updated) = opencode_kit::model::parse_project(data)
+            && crate::projects::catalog::accept_update(self, &mut updated)
+        {
             crate::projects::preserve_project_activity(rune::Tracked::untracked(&self.projects), std::slice::from_mut(&mut updated));
             match self.projects.iter_mut().find(|p| crate::projects::same_project_entry(p, &updated)) {
                 Some(p) => *p = updated,

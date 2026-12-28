@@ -253,10 +253,8 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
     let (spot, id, range, saved) = (spot.clone(), c.id.clone(), c.selection, c.comment.clone());
     let label = opencode_i18n::t!("common.moreOptions");
     let b = if v1 {
-        // A ghost small IconButton whose glyph `[data-slot=icon-svg] { color: var(--white) }`
-        // whitens (`line-comment-styles.ts:39-41`).
         // `ReviewCommentMenu` switched from `dot-grid` to `outline-dots` (`packages/session-ui/src/components/session-review.tsx:145`, `opencode#67967`).
-        el().key(anchor.clone()).size(24.0, 24.0).radius(6.0).center().child(icon(&rune_theme_opencode::icons::OUTLINE_DOTS, 16.0).color(Color::WHITE))
+        el().key(anchor.clone()).size(24.0, 24.0).radius(6.0).center().child(icon(&rune_theme_opencode::icons::OUTLINE_DOTS, 16.0).color(p.icon_muted))
     } else {
         el().key(anchor.clone()).size(20.0, 20.0).padding(2.0).radius(4.0).center().child(icon(&OVERFLOW, 16.0).color(p.icon_muted))
     };
@@ -278,10 +276,8 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
     host.wrap_comment_menu_button(trigger, anchor, menu, on_pick)
 }
 
-/// `--surface-raised-stronger-non-alpha` and `--border-weak-base`, the inline boxes' face and
-/// their 0.5 ring (`--shadow-xxs-border`).
 fn v1_face(p: &Pal) -> (Color, Color) {
-    if p.dark { (hex("#191919"), hex("#282828")) } else { (Color::WHITE, hex("#dbdbdb")) }
+    (p.layer1, p.border_muted)
 }
 
 fn card_v1_shell(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineComment) -> El {
@@ -358,8 +354,4 @@ fn grip<H: LineCommentsHost + 'static>(p: &Pal, spot: &Spot, height: f32) -> El 
 pub(super) fn grip_with<H: 'static>(cast: HostCast<H>, p: &Pal, spot: &Spot, height: f32) -> El {
     let spot = spot.clone();
     grip_shell(p).on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| on_grip_drag((cast.as_mut)(s), &spot, height, d, tx))
-}
-
-fn hex(s: &str) -> Color {
-    rune::color::hex(s).unwrap_or(Color::BLACK)
 }

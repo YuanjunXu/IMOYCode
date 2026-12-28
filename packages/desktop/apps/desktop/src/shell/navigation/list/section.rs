@@ -21,7 +21,7 @@ fn section_title(heading: &SectionHeading) -> String {
     match heading {
         SectionHeading::Status(StatusBucket::NeedsYou) => t!("navigation.status.unread").to_owned(),
         SectionHeading::Status(StatusBucket::Running) => t!("navigation.section.running").to_owned(),
-        SectionHeading::Status(StatusBucket::Idle) => t!("navigation.section.recent").to_owned(),
+        SectionHeading::Status(StatusBucket::Idle) => t!("navigation.status.idle").to_owned(),
         SectionHeading::Date(date) => date_title(*date).to_owned(),
         SectionHeading::Project { name, .. } if name.is_empty() => t!("navigation.section.noProject").to_owned(),
         SectionHeading::Project { name, .. } | SectionHeading::Server { name } | SectionHeading::User { name, .. } => name.clone(),
@@ -46,7 +46,16 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
     let Some(heading) = &sec.heading else {
         return with_prefixed_key("nav-sec-hdr-", &sec.id, |key| el().key(key).w_full());
     };
+    let parked_dir = match heading {
+        SectionHeading::Project { server: Some(srv), project_id, directory: Some(dir), .. }
+            if srv != crate::servers::runtime::active(s) => s.checkout.parked_project_for_dir(srv, project_id.as_deref(), dir),
+        _ => None,
+    };
     let (active_proj, parked_proj): (Option<&Project>, Option<(&ServerKey, &str)>) = match heading {
+        SectionHeading::Project { server: Some(srv), directory: Some(dir), .. } => {
+            let project = if srv == crate::servers::runtime::active(s) { s.project_at(dir) } else { parked_dir.as_ref() };
+            (project, None)
+        }
         SectionHeading::Project { server, project_id: Some(pid), .. } => {
             let active_srv = crate::servers::runtime::active(s);
             match server {
@@ -56,10 +65,6 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         }
         _ => (None, None),
     };
-    let icons_ver = matches!(heading, SectionHeading::Project { project_id: Some(_), .. }).then(|| {
-        let _ = &*s.appearance_state.icons;
-        (rune::Tracked::id(&s.appearance_state.icons), rune::Tracked::version(&s.appearance_state.icons))
-    });
     let has_marks = !sec.unread.is_empty();
     let projectless = matches!(heading, SectionHeading::Project { project_id: None, .. }) && crate::start_location::no_project(s);
     // Recent can be cleared out in one go: each session comes back on its next reply.
@@ -84,9 +89,8 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
             opencode_i18n::locale().id(),
             opencode_ui::scroller::device_scale().to_bits(),
-            icons_ver,
             (sec.id.as_str(), sec.collapsible, sec.collapsed, sec.running, sec.hidden_mark.map(|m| m as u8)),
-            (sec.hidden_sessions.len(), sec.rows.len()),
+            (sec.entry_count, sec.rows.len()),
             projectless,
             menu_server.map(ServerKey::as_str),
             s.settings.new_navigation.show_count,
@@ -101,10 +105,11 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         }
         match heading {
             SectionHeading::Status(b) => (1u8, *b as u8).hash(&mut h),
-            SectionHeading::Project { server, project_id, name, shelf } => (
+            SectionHeading::Project { server, project_id, name, shelf, .. } => (
                 2u8,
                 server.as_ref().map(ServerKey::as_str),
                 project_id.as_deref(),
+                (rune::Tracked::id(&s.appearance_state.icons), rune::Tracked::version(&s.appearance_state.icons)),
                 name.as_str(),
                 shelf.as_ref().map(|l| (&*l.first_uid, l.count)),
             )
@@ -126,7 +131,11 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         h.finish()
     };
     with_prefixed_key("nav-sec-hdr-", &sec.id, |hdr_key| rune::memo(hdr_key, hdr_ver, || {
-        let title = section_title(heading);
+        let title = match sec.kind {
+            super::SectionKind::Recent => t!("navigation.section.recent").to_owned(),
+            super::SectionKind::Main => t!("navigation.view.sessions").to_owned(),
+            _ => section_title(heading),
+        };
         let parked = parked_proj.and_then(|(srv, pid)| s.checkout.parked_project(srv, pid));
         let proj = parked.as_ref().or(active_proj);
         let place = match (heading, proj, menu_server) {
@@ -135,15 +144,10 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             _ => None,
         };
         let sec_id = sec.id.clone();
-        // Match `packages/app/src/shell/navigation/list.tsx` (`SectionView` `leading`): project
-        // avatar or server icon, followed by title.
         let tray = matches!(heading, SectionHeading::Running);
         let leading = match heading {
-            SectionHeading::Project { project_id: Some(_), name, .. } => {
-                Some(section_head::project_badge_slot(crate::icons::badge(s, p, proj, name)))
-            }
-            SectionHeading::Project { project_id: None, .. } if projectless => {
-                Some(section_head::project_badge_slot(icon(&ic::FOLDER, 16.0).color(p.icon_muted)))
+            SectionHeading::Project { .. } => {
+                Some(section_head::project_badge_slot(section_head::project_icon(s, p, proj, p.icon_muted)))
             }
             SectionHeading::Server { .. } => Some(el().key("server-icon").size(16.0, 16.0).center().child(icon(&ic::SERVER, 12.0).color(p.icon_muted))),
             _ => None,
@@ -151,7 +155,11 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
         let label = title;
         let has_leading = leading.is_some();
         let running_group = tray || matches!(heading, SectionHeading::Status(StatusBucket::Running));
-        let title_el = section_head::heading(label.clone(), section_head::heading_ink(p), (sec.collapsible && !tray).then_some(p.muted), has_leading);
+        let title_el = if project {
+            section_head::heading(label.clone(), p.text, Some(p.accent_hover), true)
+        } else {
+            section_head::heading(label.clone(), section_head::heading_ink(p), (sec.collapsible && !tray).then_some(p.muted), has_leading)
+        };
         // Collapsed sections show their count badge after their name, and their rolled-up status
         // in the end slot, matching Manual's headers (`sections::header`).
         // Collapsed, Group by Status's Running keeps its name with only a spinner on the right.
@@ -168,7 +176,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             Some((server, place)) => crate::view::sidebar::sections::project_end_slot(p, status, server.clone(), place.clone()),
             None => crate::view::sidebar::sections::head_end_slot(p, status, false),
         });
-        let collapsed_count = section_head::folded_count(s, p, sec.collapsible && sec.collapsed, sec.hidden_sessions.len() + sec.rows.len());
+        let collapsed_count = section_head::folded_count(s, p, sec.collapsible && sec.collapsed, sec.entry_count);
         let mut hdr = section_head::motion(
             row()
                 .key(hdr_key)
@@ -181,6 +189,9 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
                 .center_y()
                 .radius(if tray { 0.0 } else { section_head::RADIUS }),
         );
+        if let Some(pr) = proj {
+            hdr = hdr.help(pr.directory.clone());
+        }
         // A header that can't fold (Group by Date's Today) is only its name (`SectionHeader`'s
         // fallback, `list.tsx`, `opencode#69418`).
         if sec.collapsible {
@@ -211,11 +222,13 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
             (hdr, hdr_end) = section_head::end(s, p, hdr, end, marked, options, sec.collapsed);
         } else {
             if sec.collapsible {
-                // Folding rides the list's growth springs: the rows close or open as the
-                // sections below slide.
-                hdr = hdr.expanded(!sec.collapsed).on_press(move |s: &mut App, _: &mut Tx| {
+                let empty_project = place.as_ref().filter(|_| sec.entry_count == 0).cloned();
+                hdr = hdr.expanded(!sec.collapsed).on_press(move |s: &mut App, tx: &mut Tx| {
                     if super::group_drag::take_press(s, &sec_id) {
                         return;
+                    }
+                    if let Some((server, place)) = &empty_project {
+                        return project_head::new_session(s, server, place, tx);
                     }
                     let c = &mut state_mut(s).collapsed;
                     if !c.remove(&sec_id) {
@@ -224,7 +237,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
                 });
             }
             hdr = if tray {
-                hdr.child(title_el).child(section_head::count_badge(p, sec.hidden_sessions.len() + sec.rows.len())).child(spacer())
+                hdr.child(title_el).child(section_head::count_badge(p, sec.entry_count)).child(spacer())
             } else {
                 hdr.children(leading).child(title_el).children(collapsed_count).child(spacer())
             };

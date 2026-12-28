@@ -9,12 +9,16 @@ use opencode_ui::focus::FocusExt;
 use opencode_ui::keymap::Bind;
 use opencode_ui::palette::Pal;
 use rune::{Anim, Cursor, Drag, El, Icon, Phase, Spring, Tx, el, icon};
+use rune_theme_opencode::icons as ic;
 
 use crate::SessionPane;
 use crate::host::PanelsHost;
 use crate::resize::{DragAxis, DragDirection, ResizeEvent, StepOutcome, split_drag, step_resize_drag};
 use crate::state::{SPLIT_MIN_H, press_side_toggle, session_side_mut, side_open};
-use crate::width::{SESSION_MIN_W, chat_width, chat_width_max, session_row_available, side_slot_width, side_width, split_ratio};
+use crate::width::{
+    DIVIDER_OVERHANG, DIVIDER_W, chat_width, session_row_available, session_width_max,
+    session_width_min, side_slot_width, side_width, split_ratio,
+};
 
 pub use crate::dock::{bottom_dock, bottom_dock_active, bottom_reserve_height};
 pub use crate::menus::context_menus;
@@ -32,6 +36,14 @@ pub const SIDE_SPRING: Spring = Spring::new(0.3, 0.0);
 pub const SIDE_REST: f64 = 1.0;
 
 const INSTANT: Anim = Anim::INSTANT;
+const PREVIEW_BUTTON_SPAN: f32 = 36.0;
+const TOGGLE_END: f32 = opencode_ui::widgets::SHELL_GAP + 12.0;
+
+static EXIT_FULLSCREEN: Icon = Icon {
+    name: "preview-exit-fullscreen",
+    view: 16.0,
+    body: r#"<path d="M2.5 6H6V2.5M10 2.5V6H13.5M13.5 10H10V13.5M6 13.5V10H2.5" stroke="currentColor" stroke-linecap="square"/>"#,
+};
 
 /// The review toggle's own glyph (`session-header-actions.tsx`), mirrored so its pane sits on
 /// the right, as Desktop draws it at 16 px.
@@ -71,10 +83,27 @@ pub fn side_toggle<H: PanelsHost + 'static>(host: &H, p: &Pal) -> Option<El> {
     )
 }
 
+pub fn fullscreen_button(host: &dyn PanelsHost, p: &Pal) -> Option<El> {
+    let full = host.preview_fullscreen();
+    if !full && !crate::state::draft_preview_open(host) && !toggle_in_strip(host) {
+        return None;
+    }
+    let (label, glyph) = if full {
+        (opencode_i18n::t!("rune.files.video.exitFullscreen"), &EXIT_FULLSCREEN)
+    } else {
+        (opencode_i18n::t!("plugin.file.view.fullscreen"), &ic::OUTLINE_MAXIMIZE)
+    };
+    Some(el().key("preview-fullscreen").role("button").label_static(label).help(label)
+        .pin(None, Some(host.panel_chrome().top + 10.0), Some(TOGGLE_END + PREVIEW_BUTTON_SPAN), None)
+        .size(28.0, 28.0).radius(6.0).center().hover(p.hover).press(p.pressed).focus_inset(p)
+        .child(icon(glyph, 16.0).color(p.icon_muted)))
+}
+
 /// Whether the floating top-end `side-toggle` chrome button is shown: active session header in a
 /// wide non-settings window outside Storybook `--stage` captures (matching `shell/view/header.rs`
 /// and `view/pane.rs`, where neither slot is reserved on stage).
 fn side_toggle_shown(host: &dyn PanelsHost) -> bool {
+    if host.draft_preview() { return !host.stage_active(); }
     let Some(sid) = host.active_session_id() else { return false };
     !host.settings_open() && !host.narrow() && !host.stage_active() && host.session_has_header(sid)
 }
@@ -100,13 +129,14 @@ fn side_toggle_shell(host: &dyn PanelsHost, p: &Pal) -> Option<El> {
     if !side_toggle_shown(host) {
         return None;
     }
-    let open = side_open(host);
+    let draft = host.draft_preview();
+    let open = if draft { crate::state::draft_preview_open(host) } else { side_open(host) };
     let laid_w = host.side().laid_w.get();
-    let in_strip = open && !crate::width::side_bar_hidden(host) && session_row_available(host, laid_w) > 0.0;
+    let in_strip = !draft && open && !crate::width::side_bar_hidden(host) && session_row_available(host, laid_w) > 0.0;
     // On the session header's and strip's centre line, 12 pt inside the card's end edge (`8 + 12 = 20`).
     // When the side region is open without a tab bar (sole-tab compact strip), slide inward on
     // `SIDE_SPRING` along the chat panel's end edge.
-    let side_offset = if open && !in_strip {
+    let side_offset = if !draft && open && !in_strip {
         side_slot_width(side_width(host, laid_w))
     } else {
         0.0
@@ -115,7 +145,7 @@ fn side_toggle_shell(host: &dyn PanelsHost, p: &Pal) -> Option<El> {
     let icon_fade: Anim = if sw { INSTANT } else { SIDE_SPRING.into() };
     let mut toggle = el()
         .key("side-toggle")
-        .pin(None, Some(host.panel_chrome().top + 10.0), Some(20.0 + side_offset), None)
+        .pin(None, Some(host.panel_chrome().top + 10.0), Some(TOGGLE_END + side_offset), None)
         .motion(if sw { Spring::NONE } else { SIDE_SPRING })
         .help(opencode_i18n::t!("command.review.toggle"))
         .help_keys(Bind::SideToggle.keycaps())
@@ -164,11 +194,10 @@ fn side_toggle_shell(host: &dyn PanelsHost, p: &Pal) -> Option<El> {
 }
 
 /// The chat panel's `ResizeHandle` (`screen.tsx`): 8 wide across the gap after the chat panel.
-/// A drag sets the session's chat width, 1:1 with the pointer, between `SESSION_MIN_W` and what
-/// leaves the side region `SIDE_PANE_MIN_W`; the side region takes the rest. A double press
-/// does nothing, as Desktop's handle ignores one.
+/// A drag sets the chat width and the preview takes the rest.
 pub fn resize_handle<H: PanelsHost + 'static>(host: &H, _p: &Pal, zoomed_w: f32) -> Option<El> {
-    if host.active_session_id().is_none() || host.settings_open() {
+    let draft = crate::state::draft_preview_open(host);
+    if (!draft && host.active_session_id().is_none()) || host.settings_open() {
         return None;
     }
     let side = host.side();
@@ -179,7 +208,7 @@ pub fn resize_handle<H: PanelsHost + 'static>(host: &H, _p: &Pal, zoomed_w: f32)
     }
     // Hold only the estimates during live layout. Mounted text wraps at the real
     // width; removing the marker on release or landing refreshes cold row heights.
-    let estimate = if resizing_w || host.sidebar_flying() || side_flying {
+    let estimate = if !draft && (resizing_w || host.sidebar_flying() || side_flying) {
         let key = "timeline-estimate-width";
         rune::memo::layout_with(key, |r| r[2])
             .or_else(|| rune::memo::layout_with("timeline", |r| r[2]))
@@ -188,14 +217,14 @@ pub fn resize_handle<H: PanelsHost + 'static>(host: &H, _p: &Pal, zoomed_w: f32)
         None
     };
     // The left sidebar can resize the timeline without a mounted side region.
-    if !side_open(host) || zoomed_w <= 0.0 {
+    if !(draft || side_open(host)) || zoomed_w <= 0.0 {
         return estimate;
     }
     let side_w = side_width(host, zoomed_w);
     if side_w <= 0.0 {
         return estimate;
     }
-    let exact_x = (zoomed_w - side_w - 16.0).max(0.0);
+    let exact_x = (zoomed_w - side_slot_width(side_w) - DIVIDER_W + DIVIDER_OVERHANG).max(0.0);
     // Hold the invisible captured handle's laid-out `x` steady while a horizontal drag runs via
     // `El::live_width` + `Tx::live_only()` so debug `live_only` verification sees matching rects;
     // lands on the exact new edge on `Phase::Up`.
@@ -212,14 +241,14 @@ pub fn resize_handle<H: PanelsHost + 'static>(host: &H, _p: &Pal, zoomed_w: f32)
         exact_x
     };
     let chat = chat_width(host, zoomed_w);
-    let max = chat_width_max(host, zoomed_w);
+    let available = session_row_available(host, zoomed_w);
     Some(
         el().key("side-resize")
             .pin(Some(x), Some(host.panel_chrome().top), None, Some(8.0))
-            .w(8.0)
+            .w(DIVIDER_W)
             .children(estimate)
             .cursor(Cursor::ResizeColumn)
-            .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| on_chat_resize_drag(s, chat, max, d, tx)),
+            .on_drag(move |s: &mut H, d: &mut Drag, tx: &mut Tx| on_chat_resize_drag(s, chat, available, d, tx)),
     )
 }
 
@@ -261,17 +290,18 @@ fn on_split_resize_drag(host: &mut dyn PanelsHost, col_h: f32, split_h: f32, d: 
     }
 }
 
-fn on_chat_resize_drag(host: &mut dyn PanelsHost, chat: f32, max: f32, d: &Drag, tx: &mut Tx) {
+fn on_chat_resize_drag(host: &mut dyn PanelsHost, chat: f32, available: f32, d: &Drag, tx: &mut Tx) {
     use crate::width::{CompactDrag, CompactDragEffect, CompactDragEvent, active_compact_in_pane, set_panel_compact};
     let mut stored = match host.panel_session_id() {
         Some(sid) => host.side().sessions.get(host.panel_root(sid)).and_then(|st| st.session_width),
+        None if host.draft_preview() => host.side().default_session_width,
         None if matches!(d.phase, Phase::Up) => None,
         None => return tx.live_only(),
     };
     let laid_w = host.side().laid_w.get();
     let prev_w = side_width(host, laid_w);
-    let lo_w = SESSION_MIN_W.min(max);
-    let hi_w = max.max(lo_w);
+    let lo_w = session_width_min(available);
+    let hi_w = session_width_max(available, false, true);
     let mut mutated = false;
     match d.phase {
         Phase::Down => {
@@ -330,6 +360,7 @@ fn on_chat_resize_drag(host: &mut dyn PanelsHost, chat: f32, max: f32, d: &Drag,
     );
     match outcome {
         StepOutcome::Unchanged if !mutated => tx.live_only(),
+        _ if host.draft_preview() => tx.instant(),
         StepOutcome::LiveMoved(_) if !mutated => {
             let next_w = side_width(host, laid_w);
             let side = host.side();

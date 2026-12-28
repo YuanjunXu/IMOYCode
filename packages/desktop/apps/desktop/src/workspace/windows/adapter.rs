@@ -417,6 +417,7 @@ impl WindowsHost for App {
             .slots
             .try_untracked(&crate::files::FILES)
             .is_some_and(crate::files::FilesPane::owns_window_full_screen)
+            || crate::panels::preview::owns_window(self)
     }
 
     fn persist_defer_cell(&self) -> Option<&Cell<PersistDefer>> {

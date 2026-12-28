@@ -4,7 +4,7 @@
 //!
 //! On split `wasm32` builds (`all(target_arch = "wasm32", rune_wasm_split)`), the vertical/horizontal
 //! view builders, group chrome, and context menus in [`split`] sit behind
-//! `#[rune::split("pinned_tabs")]`, while [`SESSIONS_STACK`], [`SHORTCUT_LIMIT`],
+//! `#[rune::split("pinned_tabs")]`, while [`SHORTCUT_LIMIT`],
 //! [`has_visible_items`], and [`take_shortcut_uids`] stay eager so Frame 0 with zero visible pins
 //! triggers no chunk load and preserves reactive subscriptions. While visible pins wait on the
 //! chunk (or after a retryable/stale load failure), [`vertical`], [`vertical_with_nav`], and
@@ -17,7 +17,7 @@
 
 mod split;
 
-use rune::{El, Icon};
+use rune::El;
 
 use crate::App;
 use crate::palette::Pal;
@@ -35,14 +35,6 @@ macro_rules! split_call {
         split::$fn($($arg),*)
     };
 }
-
-/// `sessions-stack` (`packages/ui/src/icons/catalog.ts:393`): Home's glyph in every layout
-/// (`packages/app/src/shell/titlebar/titlebar.tsx:427,438`, `opencode#66594`).
-pub(crate) static SESSIONS_STACK: Icon = Icon {
-    name: "sessions-stack",
-    view: 16.0,
-    body: r#"<path d="M3.5 3.5H12.5M1.5 5.5V12.5H14.5V5.5H12.5H3.5H1.5Z" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/>"#,
-};
 
 /// Maximum number of keyboard-shortcut badges (`⌘1–9`) resolved for pinned sessions.
 pub(crate) const SHORTCUT_LIMIT: usize = 9;

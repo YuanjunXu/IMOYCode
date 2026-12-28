@@ -1,6 +1,10 @@
 pub const TARGET: [u8; 4] = [0, 1, 2, 3];
 pub const NAMES: [char; 4] = ['I', 'M', 'O', 'Y'];
 
+pub fn letter_colors(p: &crate::palette::Pal) -> (rune::Color, rune::Color) {
+    (p.accent, p.accent.alpha(0.28))
+}
+
 // 每个字形占 24 × 42，最后一项标记阴影。
 type LetterRect = (u8, u8, u8, u8, bool);
 pub const LETTERS: [&[LetterRect]; 4] = [

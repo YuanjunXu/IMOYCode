@@ -121,7 +121,7 @@ fn picker_row_shell(p: &Pal, b: &str, active: Option<&str>, stale: bool, selecte
     row()
         .key(format!("branch-{b}")).role("option").label(title.to_owned()).focus_selected(active == Some(b))
         .w_full().h(28.0).px(8.0).gap(8.0).center_y().radius(4.0)
-        .fill(if active == Some(b) { p.hover } else { Color::TRANSPARENT })
+        .fill(p.row_fill(active == Some(b)))
         // Rows the pending query hasn't confirmed (`opacity-50`).
         .opacity(if stale { 0.5 } else { 1.0 })
         .child(if checkout { text(title.to_owned()).font(UI).color(p.text).truncate() }
@@ -155,7 +155,7 @@ fn picker_inner(host: &dyn NewWorktreeHost, p: &Pal, ops: &dyn picker_ops::Picke
                 .focus_inset(p),
         )
     });
-    let search = dlg::compact_search_row("branch-picker-search", dlg::SearchRowMetrics { h: 32.0, pl: 12.0, pr: 8.0, gap: 8.0 }, icon(&ic::MAGNIFYING_GLASS, 14.0).color(p.icon_muted), input, clear);
+    let search = dlg::compact_search_row(p, &picker.search, "branch-picker-search", dlg::SearchRowMetrics { h: 32.0, pl: 12.0, pr: 8.0, gap: 8.0 }, icon(&ic::MAGNIFYING_GLASS, 14.0).color(p.icon_muted), input, clear);
     let mut list = col().key("branch-picker-rows").role("listbox").label_static(placeholder).w_full().padding(4.0);
     let list_h = 8.0 + if rows.is_empty() { 36.0 } else { 28.0 * rows.len() as f32 };
     if rows.is_empty() {

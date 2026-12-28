@@ -53,12 +53,15 @@ fn closed_projects(s: &App, targets: &mut Vec<(ServerKey, String)>) -> Menu {
 fn reopen(s: &mut App, server: &ServerKey, id: &str, tx: &mut Tx) {
     // Use the same persisted, directory-aware path as opening one of its sessions
     // (packages/app/src/runtime/server/registry.tsx), without changing the active session.
-    crate::servers::runtime::with_server(s, server, |s| {
-        if s.project(id).is_some() && s.is_project_closed(id) {
+    let section = crate::servers::runtime::with_server(s, server, |s| {
+        let project = s.project(id)?;
+        let key = super::view_model::project_section(server, id, &project.directory);
+        if s.is_project_closed(id) {
             s.touch_project(id);
         }
+        Some(key)
     });
-    let section = format!("project:{}\0{id}", server.as_str());
+    let Some(Some(section)) = section else { return };
     super::state_mut(s).collapsed.remove(&section);
     tx.scroll_into_view_in(super::list::SCROLL_KEY, format!("nav-vhdr-{section}"));
 }

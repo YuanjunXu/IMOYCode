@@ -101,7 +101,6 @@ struct SkippedRun {
 /// What [`List::stuck_headers`] paints with.
 struct Stuck {
     fill: Color,
-    lit: Color,
     bar: rune_kit::ScrollBarStyle,
 }
 
@@ -288,12 +287,11 @@ impl List {
     /// The model dialog's list (`select-dialog.css:98-187`): no room above its first header,
     /// every header sticking for the whole list on `bg-base`, the next sliding over it, the rows
     /// fading in a 16 point band under the stuck one by how far they've scrolled beneath it and
-    /// over 24 points at the list's bottom, the lit row on the hover overlay in both schemes (`select-dialog.css:221-224`), and
-    /// `MenuScroll`'s thumb.
+    /// over 24 points at the list's bottom, and `MenuScroll`'s thumb.
     pub fn stuck_headers(mut self, p: &Pal) -> Self {
         self.h -= self.top;
         self.top = 0.0;
-        self.stuck = Some(Stuck { fill: p.bg_base, lit: p.hover, bar: rune_kit::ScrollBarStyle::menu_scroll(p.border_muted, p.q.border_strong) });
+        self.stuck = Some(Stuck { fill: p.bg_base, bar: rune_kit::ScrollBarStyle::menu_scroll(p.border_muted, p.q.border_strong) });
         self
     }
 
@@ -330,8 +328,7 @@ impl List {
     /// Puts the highlight under the lit row, sliding there from the last one lit under the
     /// same `query`.
     pub fn slide(&mut self, k: &Knobs, p: &Pal, query: &str) {
-        let fill = self.stuck.as_ref().map_or(p.row_active, |s| s.lit);
-        self.under = self.lit.map(|y| slide::highlight(k, fill, self.look, y, query));
+        self.under = self.lit.map(|y| slide::highlight(k, p.row_active, self.look, y, query));
     }
 
     /// Anything else (an empty state), `h` tall.

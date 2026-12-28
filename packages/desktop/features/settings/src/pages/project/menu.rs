@@ -17,7 +17,7 @@ pub fn options<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, x: &Projec
     options_with(s, p, x, key, size, false)
 }
 
-fn build_options_menu(s: &dyn SettingsHost, used: bool, unread: bool, row_menu: bool) -> Menu {
+fn build_options_menu(s: &dyn SettingsHost, dir: &str, used: bool, unread: bool, row_menu: bool) -> Menu {
     let mut menu = Menu::new(t!("rune.settings.project.menu"))
         .align(rune::Align::End)
         .gap(4.0)
@@ -26,7 +26,7 @@ fn build_options_menu(s: &dyn SettingsHost, used: bool, unread: bool, row_menu: 
         .items(row_menu.then(|| Item::new("rename", t!("common.rename"))))
         .item(Item::new("reveal", s.reveal_label()))
         .items(used.then(|| Item::new("clear", t!("sidebar.project.clearNotifications")).enabled(unread)));
-    if used {
+    if used && !s.is_default_project(dir) {
         menu = menu.separator().item(Item::new("close", t!("common.close")));
     }
     menu.hug()
@@ -78,7 +78,7 @@ pub fn options_with<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, x: &P
     let anchor_open = anchor.clone();
     let open = s.popup().open_at(&anchor);
     popup::dots_menu_button::<H>(p, anchor, t!("common.moreOptions"), size, open, move |s: &mut H, tx: &mut Tx| {
-        let menu = build_options_menu(s, used, unread, row_menu);
+        let menu = build_options_menu(s, &dir, used, unread, row_menu);
         let (dir, id) = (dir.clone(), id.clone());
         popup::open(s, menu, anchor_open.clone(), tx, move |s: &mut H, picked, tx| handle_option_pick(s, picked, &dir, &id, tx));
     })

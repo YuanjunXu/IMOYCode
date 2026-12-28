@@ -241,6 +241,7 @@ impl App {
     }
 
     pub fn apply_project(&mut self, mut updated: Project) {
+        if !crate::projects::catalog::accept_update(self, &mut updated) { return; }
         crate::projects::preserve_project_activity(rune::Tracked::untracked(&self.projects), std::slice::from_mut(&mut updated));
         match self.projects.iter_mut().find(|p| crate::projects::same_project_entry(p, &updated)) {
             Some(p) => *p = updated,

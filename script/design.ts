@@ -9,6 +9,7 @@ import { readPresets } from "@imoy/design/themes/presets"
 import { appIconPath, iconNames as apps } from "../packages/design/icons/app"
 import { fileIconPath } from "@imoy/design/icons/file"
 import { desktopPalette } from "../packages/desktop/apps/desktop/tools/theme"
+import { checkDesktopColors, checkThemeColors } from "./lib/design-colors"
 
 const action = process.argv[2]
 if (action !== "build" && action !== "check") throw new Error("bun script/design.ts <build|check>")
@@ -129,8 +130,38 @@ await generated(
 )
 const { desktopThemes } = await import("../packages/desktop/apps/desktop/tools/themes")
 const themes = desktopThemes(presets)
+// 桌面色样和 Web 预加载目录与主题选择器共用顺序。
+const band = (colors: (typeof swatches)[string]["light"]) =>
+  [colors.sidebar, colors.stage, colors.surface, colors.primary, colors.accent]
+    .map((hex) => hex.replace("#", "0x"))
+    .join(", ")
+output(
+  join(desktop, "../../crates/opencode-ui/src/themes/catalog.rs"),
+  `// 由 design:build 生成。
+#[cfg(any(target_arch = "wasm32", bundle_themes))]
+pub(super) const DEFAULT_NAME: &str = ${JSON.stringify(defaults.name)};
+
+#[cfg(target_arch = "wasm32")]
+pub(super) static BUNDLED_HEADERS: &[(&str, &str)] = &[
+${themes
+  .slice(1)
+  .map(({ id, name }) => `    ("${id}", ${JSON.stringify(name)}),`)
+  .join("\n")}
+];
+
+pub(crate) static SWATCHES: &[(&str, [u32; 5], [u32; 5])] = &[
+${themes.map(({ id }) => `    ("${id}", [${band(swatches[id].light)}], [${band(swatches[id].dark)}]),`).join("\n")}
+];
+`,
+)
 output(join(desktop, "assets/theme.json"), JSON.stringify(base, null, 1) + "\n")
 output(join(desktop, "assets/themes.json"), JSON.stringify(themes, null, 1) + "\n")
+
+if (action === "check") {
+  const variants = checkThemeColors(base, themes)
+  checkDesktopColors(join(root, "packages/desktop"))
+  console.log(`配色一致性检查通过，覆盖 ${variants} 种明暗配色和桌面端的导航、搜索与强调按钮`)
+}
 
 console.log(
   `${themes.length} 套主题，${files.length} 个文件图标，${providers.length} 个供应商图标，${apps.length} 个应用`,

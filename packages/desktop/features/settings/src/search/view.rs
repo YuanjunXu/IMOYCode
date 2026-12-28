@@ -93,7 +93,6 @@ mod field_ops {
 #[inline(never)]
 fn field_inner(s: &dyn SettingsHost, p: &Pal, narrow: bool, ops: &dyn field_ops::SearchFieldOps) -> El {
     let q = &s.settings_pages().find.query;
-    let lit = q.focused || !q.text.is_empty();
     let clear_button = (!q.text.is_empty()).then(|| {
         ops.wire_clear(
             row()
@@ -106,19 +105,17 @@ fn field_inner(s: &dyn SettingsHost, p: &Pal, narrow: bool, ops: &dyn field_ops:
                 .focus_default(p)
                 .hover_group_focus(),
         )
-        .child(icon(&ic::XMARK_SMALL, 16.0).color(p.icon_faint).group_color(p.icon))
+        .child(icon(&ic::XMARK_SMALL, 16.0).color(p.icon_muted).group_color(p.icon))
     });
     let field = row()
         .key("settings-search")
         .w_full()
-        .h(28.0)
+        .h(if narrow { 28.0 } else { 36.0 })
         .pr(8.0)
-        .gap(6.0)
+        .gap(if narrow { 6.0 } else { 10.0 })
         .center_y()
-        .radius(6.0)
-        .fill(if lit { p.hover } else { rune::Color::TRANSPARENT })
-        .hover(p.hover);
-    let field = if q.focused { field.border(1.0, p.v2.border_focus) } else { field };
+        .radius(if narrow { 6.0 } else { 10.0 });
+    let field = opencode_ui::widgets::search_field(p, q, field);
     let input = opencode_ui::style::field(q, if narrow { NARROW_INPUT } else { ROW })
         .key("settings-search-input")
         .single_line()
@@ -141,15 +138,14 @@ fn field_inner(s: &dyn SettingsHost, p: &Pal, narrow: bool, ops: &dyn field_ops:
     let empty = searching && active_id.is_none();
     let input = opencode_ui::dialog::combobox_field(input, active_id);
     let input = if empty { input.described_by("settings-search-empty") } else { input };
+    let glyph = if narrow { el().pl(6.0).pr(2.0) } else { el().pl(12.0) };
     field
-        // `search.css`: the page rows below inset their icons 6; the other 2 goes after the icon,
-        // so the text still starts where it did.
-        .child(el().pl(6.0).pr(2.0).child(icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted)))
+        .child(glyph.child(icon(&ic::MAGNIFYING_GLASS, if narrow { 16.0 } else { 17.0 }).color(p.icon_muted)))
         .child(ops.wire_input(input))
         .children(clear_button)
 }
 
-/// The rail's field (`.settings-search`): 28 pt, transparent until hovered, focused or typed in.
+/// 搜索框在窄窗口使用紧凑尺寸。
 #[inline]
 pub fn field<H: SettingsHost + 'static>(s: &H, p: &Pal, narrow: bool) -> El {
     field_inner(s, p, narrow, &field_ops::wire::<H>())
@@ -193,7 +189,6 @@ fn results_with_inner(
             .child(pages::no_results(p, "settings-search-empty", &query));
     }
     let active = active_index(&list, s.settings_pages().find.highlighted.as_deref());
-    let active_fill = if p.dark { rune::Color::WHITE.alpha(0.10) } else { p.hover };
     let fold = rune_kit::search::Fold::for_language(opencode_i18n::locale().tag());
     let mut body = col().key("settings-results-list").role("listbox").label_static(t!("settings.search.placeholder")).w_full().pt(6.0).px(6.0).pb(8.0);
     let mut at = 0;
@@ -238,15 +233,13 @@ fn results_with_inner(
                     .px(12.0)
                     .gap(8.0)
                     .center_y()
-                    .radius(6.0),
+                    .radius(6.0)
+                    .fill(p.row_fill(at == active)),
                 e.id.clone(),
                 e.clone(),
             );
             if !e.where_.is_empty() {
                 r = r.help(e.where_.clone());
-            }
-            if at == active {
-                r = r.fill(active_fill);
             }
             if icons {
                 let mark = match &e.project {
@@ -255,7 +248,7 @@ fn results_with_inner(
                 };
                 r = r.child(el().size(16.0, 16.0).center().child(mark));
             }
-            r = r.child(highlight(p, &fold, &e.title, &query));
+            r = r.child(highlight(p, &fold, &e.title, &query, at == active));
             if e.where_ != e.title && !(e.entity && e.project.is_some()) {
                 r = r.child(text(e.where_.clone()).font(ROW).color(p.muted).shrink().min_w(0.0).truncate());
             }
@@ -285,10 +278,10 @@ fn results_with_inner(
 }
 
 /// A title with the query's first match in the accent (`SearchHighlight`).
-fn highlight(p: &Pal, fold: &rune_kit::search::Fold, title: &str, query: &str) -> El {
+fn highlight(p: &Pal, fold: &rune_kit::search::Fold, title: &str, query: &str, active: bool) -> El {
     let t = text(title.to_owned()).font(ROW).color(p.text).truncate().shrink().min_w(0.0);
     match fold.find(title, query).first() {
-        Some(r) => t.spans(vec![rune::Span::new(r.start, r.end).color(p.accent)]),
+        Some(r) => t.spans(vec![rune::Span::new(r.start, r.end).color(p.row_ink(active, p.accent))]),
         None => t,
     }
 }

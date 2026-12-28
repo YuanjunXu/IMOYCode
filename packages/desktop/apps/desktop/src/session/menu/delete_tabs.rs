@@ -280,7 +280,7 @@ impl App {
                 Some(next) => self.select_tab(&next, tx),
                 None => {
                     self.close_picker(false);
-                    self.open_home(tx);
+                    self.go_home(tx);
                     tx.blur();
                 }
             }
@@ -448,7 +448,7 @@ impl App {
                 Some(next) => self.select_tab(&next, tx),
                 None => {
                     self.close_picker(false);
-                    self.open_home(tx);
+                    self.go_home(tx);
                     tx.blur();
                 }
             }
@@ -538,11 +538,7 @@ impl App {
             }
         }
         if delete_current && !had_shown_tab {
-            if self.tabs.iter().any(|t| self.tab_visible(t) && !crate::tabs::strip_motion::closing(self, t)) {
-                self.go_home(tx);
-            } else {
-                self.open_home(tx);
-            }
+            self.go_home(tx);
             if let Some(id) = open_route_id {
                 detached.push(DeletedTab::Page { server: server.clone(), id });
             }

@@ -424,14 +424,11 @@ pub(super) fn has_shown_dormant_pane(app: &App) -> bool {
         return false;
     };
     let side_state = app.kernel.slots.untracked(&crate::panels::SIDE);
-    let Some(side) = side_state.sessions.get(app.panel_root(session)) else {
+    let root = app.panel_root(session);
+    let Some(side) = side_state.sessions.get(root) else {
         return false;
     };
-    let side_open = if rune::Tracked::untracked(&app.settings).shared_side_panel {
-        side_state.shared_open.unwrap_or(false)
-    } else {
-        side.visibility.open()
-    };
+    let side_open = side_state.preview_open(root, rune::Tracked::untracked(&app.settings).shared_side_panel);
     if !side_open && !side.bottom_open {
         return false;
     }

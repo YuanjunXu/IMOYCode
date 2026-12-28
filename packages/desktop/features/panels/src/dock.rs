@@ -16,7 +16,7 @@ use crate::state::flight::PaneFlight;
 use crate::state::{BOTTOM_MIN_H, ResolvedEntry, ResolvedRegion, bottom_open, session_side_mut};
 use crate::tabs::session_tab_pane;
 use crate::view::{SIDE_SPRING, SLOT_EPS, apply_slot_height, pane_box};
-use crate::width::bottom_height;
+use crate::width::{bottom_height, row_start_inset, row_width};
 
 /// Pinned tabs always live at the side (`resolve_side_region_now`). A bottom tab must
 /// therefore be stored in that pane, or be a New tab in it. Only ask providers then;
@@ -161,7 +161,8 @@ fn bottom_dock_inner(
     } else {
         h.max(BOTTOM_MIN_H)
     };
-    let pane_w = side.laid_w.get() - host.sidebar_shown_w() - 16.0;
+    let sidebar_w = host.sidebar_shown_w();
+    let pane_w = row_width(side.laid_w.get(), sidebar_w);
     let compact = crate::width::active_compact_in_pane(host, SessionPane::Bottom);
     let compact_key = compact
         .as_ref()
@@ -327,7 +328,6 @@ fn bottom_dock_inner(
                 Some([br, bl]) => frame.clip_corners([10.0, 10.0, br, bl]),
                 None => frame.clip_rounded(10.0),
             };
-            // The dock spans the window past the sidebar, 8 in from each side.
             let inner = frame.child(
                 (hooks.build_pane_box)(
                     reg,
@@ -385,8 +385,8 @@ fn bottom_dock_inner(
         } else {
             SIDE_SPRING
         })
-        .pl(8.0)
-        .pr(8.0)
+        .pl(row_start_inset(sidebar_w))
+        .pr(opencode_ui::widgets::SHELL_GAP)
         .child(col().w_full().pb(8.0).child(handle).child(card));
     let target_h = if open { h + 16.0 } else { 0.0 };
     let animate = side.pane_flight.get() == PaneFlight::Owed;

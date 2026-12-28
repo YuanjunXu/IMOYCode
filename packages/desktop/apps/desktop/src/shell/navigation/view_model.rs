@@ -3,12 +3,14 @@
 
 pub(crate) mod dates;
 mod family;
+mod projects;
 mod sections;
 
 use std::cmp::Ordering;
 use std::rc::Rc;
 
 use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings};
+use opencode_feature_switcher::RECENT_SESSIONS;
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
 use super::nav_key_in;
@@ -17,6 +19,7 @@ pub use super::source::collect_input;
 
 use dates::date_sectioner;
 use family::{family_requests, resolve_ancestors};
+pub(super) use projects::project_section;
 use sections::finish;
 
 /// Group by Project's group of sessions in no project.
@@ -36,27 +39,17 @@ struct SessionEntry {
     more: Vec<SubagentMore>,
 }
 
-enum SpecEntries {
-    Drafts(Vec<DraftRow>),
-    Sessions(Vec<SessionEntry>),
-}
-
-impl SpecEntries {
-    fn is_empty(&self) -> bool {
-        match self { Self::Drafts(v) => v.is_empty(), Self::Sessions(v) => v.is_empty() }
-    }
-}
-
 struct Spec {
     id: String,
     kind: SectionKind,
     heading: Option<SectionHeading>,
-    entries: SpecEntries,
+    drafts: Vec<DraftRow>,
+    entries: Vec<SessionEntry>,
 }
 
 impl Spec {
     fn sessions(id: impl Into<String>, kind: SectionKind, heading: Option<SectionHeading>, entries: Vec<SessionEntry>) -> Self {
-        Self { id: id.into(), kind, heading, entries: SpecEntries::Sessions(entries) }
+        Self { id: id.into(), kind, heading, drafts: Vec::new(), entries }
     }
 }
 
@@ -253,11 +246,22 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
 
     let mut placed: Vec<usize> = Vec::new();
     let mut hidden_list: Vec<usize> = Vec::new();
+    let mut recent = Vec::with_capacity(RECENT_SESSIONS);
     for idx in 0..n {
         if parent_idx[idx].is_some() {
             continue;
         }
         let s = &input.sessions[idx];
+        // 目录关闭只改变项目分组，所有主对话共用同一个最近列表上限。
+        if s.parent_id.is_none() && !s.archived && !is_hidden(s) && zones[idx].is_some() {
+            let pos = recent.partition_point(|other| cmp_recent(other, &idx).is_lt());
+            if pos < RECENT_SESSIONS {
+                if recent.len() == RECENT_SESSIONS {
+                    recent.pop();
+                }
+                recent.insert(pos, idx);
+            }
+        }
         if s.parent_id.is_some() {
             let direct_forced = requests.contains_key(&idx) || selected_key == Some(s.key.as_ref());
             let locally_hidden = settings.subagents
@@ -307,7 +311,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     let shelf_entries = build_entries(shelf_list, &cmp_started);
 
     let mut specs = vec![
-        Spec { id: "drafts".into(), kind: SectionKind::Drafts, heading: None, entries: SpecEntries::Drafts(draft_rows) },
+        Spec { id: "drafts".into(), kind: SectionKind::Drafts, heading: None, drafts: draft_rows, entries: Vec::new() },
         Spec::sessions("pinned", SectionKind::Pinned, None, pinned_entries),
     ];
 
@@ -363,69 +367,11 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             specs.push(Spec::sessions("status:idle", SectionKind::Group, Some(SectionHeading::Status(StatusBucket::Idle)), build_entries(idle, &cmp_recent)));
         }
         GroupBy::Project => {
-            struct ProjectBucket {
-                rank: usize,
-                server: Option<opencode_kit::servers::ServerKey>,
-                project_id: Option<String>,
-                name: String,
-                list: Vec<usize>,
-                shelf: Option<RunningLink>,
+            for group in projects::groups(input, body_sessions, &shelf_entries) {
+                let entries = build_entries(group.sessions, &cmp_recent);
+                specs.push(Spec::sessions(group.id, SectionKind::Group, Some(group.heading), entries));
             }
-            // Buckets borrow `(server, project)`: the section id, server key, owned project id and
-            // name are built once per bucket (its first session) instead of once per session.
-            let mut buckets: FxHashMap<Option<(&str, &str)>, ProjectBucket> = FxHashMap::default();
-            // packages/app/src/shell/navigation/view.ts buckets only unshelved sessions. That
-            // loses the project (and its menu) as soon as its last visible session starts.
-            // Count shelved roots in tray order, but keep each row in just one place.
-            let shelved = shelf_entries.iter().filter(|e| e.depth == 0 && input.sessions[e.idx].project_id.is_some());
-            for (idx, on_shelf) in body_sessions.into_iter().map(|i| (i, false)).chain(shelved.map(|e| (e.idx, true))) {
-                let s = &input.sessions[idx];
-                let pid = s.project_id.as_deref();
-                let bucket = buckets
-                    .entry(pid.map(|pid| (s.server.as_str(), pid)))
-                    .or_insert_with(|| match pid {
-                        Some(pid) => {
-                            let name = input.projects.iter().find(|p| p.server == s.server && &*p.id == pid)
-                                .map_or_else(|| s.project_name.to_string(), |p| p.name.to_string());
-                            ProjectBucket { rank: 0, server: Some(s.server.clone()), project_id: Some(pid.to_owned()), name, list: Vec::new(), shelf: None }
-                        }
-                        None => ProjectBucket { rank: 1, server: None, project_id: None, name: String::new(), list: Vec::new(), shelf: None },
-                    });
-                if on_shelf {
-                    bucket.shelf.get_or_insert_with(|| RunningLink { first_uid: s.uid.clone(), count: 0 }).count += 1;
-                } else {
-                    bucket.list.push(idx);
-                }
-            }
-            let mut ordered: Vec<(String, ProjectBucket)> = buckets
-                .into_iter()
-                .map(|(key, bucket)| {
-                    let id = match key {
-                        Some((server, pid)) => format!("project:{server}\0{pid}"),
-                        None => NO_PROJECT.to_owned(),
-                    };
-                    (id, bucket)
-                })
-                .collect();
-            // Where they were dragged to (`group_drag`), then by name, no project last: a group
-            // keeps its place as its sessions update. Manual's groups share the order, and its
-            // no-project group is `GROUP` alone.
-            let dragged: FxHashMap<&str, usize> = input.group_order.iter().enumerate().map(|(i, id)| (id.as_str(), i)).collect();
-            let at = |id: &str| {
-                let id = if id == NO_PROJECT { crate::tabs::sections::model::GROUP } else { id };
-                dragged.get(id).copied().unwrap_or(usize::MAX)
-            };
-            ordered.sort_unstable_by(|a, b| {
-                at(&a.0)
-                    .cmp(&at(&b.0))
-                    .then_with(|| a.1.rank.cmp(&b.1.rank))
-                    .then_with(|| rune::text::compare_names(&a.1.name, &b.1.name))
-                    .then_with(|| a.0.cmp(&b.0))
-            });
-            for (id, b) in ordered {
-                let heading = SectionHeading::Project { server: b.server, project_id: b.project_id, name: b.name, shelf: b.shelf };
-                specs.push(Spec::sessions(id, SectionKind::Group, Some(heading), build_entries(b.list, &cmp_recent)));
-            }
+            projects::place_drafts(&mut specs);
         }
         GroupBy::Server => {
             // Buckets borrow the server key: rank, name and section id are resolved once per server.
@@ -481,11 +427,16 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         })
     };
 
+    let recent = Spec::sessions(
+        "recent", SectionKind::Recent, Some(SectionHeading::Status(StatusBucket::Idle)),
+        recent.into_iter().map(|idx| SessionEntry { idx, depth: 0, subagents: None, more: Vec::new() }).collect(),
+    );
+    let recent = Rc::new(finish(recent, input, &requests, &status_of, &make_session_row));
     let mut sections: Vec<Rc<Section>> = specs
         .into_iter()
         .filter_map(|item| {
-            let empty = item.entries.is_empty();
-            if empty && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. })) {
+            let empty = item.entries.is_empty() && item.drafts.is_empty();
+            if empty && !matches!(item.heading, Some(SectionHeading::Project { .. })) {
                 return None;
             }
             let mut sec = finish(item, input, &requests, &status_of, &make_session_row);
@@ -506,7 +457,10 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             order.push(r.uid().to_owned());
         }
     }
-    let empty = base_count == 0 && input.drafts.is_empty();
+    // 已折叠或关闭的项目仍可从「最近」切换，对话只参与一次。
+    let in_sections: FxHashSet<_> = sections.iter().flat_map(|sec| sec.rows.iter().map(Row::uid)).collect();
+    order.extend(recent.rows.iter().filter(|r| !in_sections.contains(r.uid())).map(|r| r.uid().to_owned()));
+    let empty = base_count == 0 && input.drafts.is_empty() && sections.is_empty() && recent.rows.is_empty();
     let shelf_idx = (!empty).then(|| sections.iter().position(|sec| sec.kind == SectionKind::Working)).flatten();
     let (lines_inline, lines_shelf) = if empty {
         let empty_lines: Rc<[NavLine]> = Rc::from([]);
@@ -516,7 +470,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         let shelf = if shelf_idx.is_some() { build_lines(&sections, true) } else { (Rc::clone(&inline.0), inline.1) };
         (inline, shelf)
     };
-    ListView { sections, order: Rc::from(order), empty, lines_inline, lines_shelf, shelf_idx, hidden_pins: Rc::from(hidden_pins) }
+    ListView { sections, recent, order: Rc::from(order), empty, lines_inline, lines_shelf, shelf_idx, hidden_pins: Rc::from(hidden_pins) }
 }
 
 /// Carries each session row's `epoch` over from `prev` and bumps it on the rows that jumped
@@ -562,7 +516,9 @@ fn build_lines(sections: &[Rc<Section>], skip_working: bool) -> (Rc<[NavLine]>, 
     let mut lines = Vec::with_capacity(cap);
     for (sec_idx, sec) in sections.iter().enumerate() {
         if skip_working && sec.kind == SectionKind::Working { continue; }
-        if sec.heading.is_some() { lines.push(NavLine::Header { sec: sec_idx as u32 }); }
+        if sec.heading.is_some() {
+            lines.push(NavLine::Header { sec: sec_idx as u32 });
+        }
         let size = sec.rows.len() as u32;
         lines.extend((0..size).map(|row| NavLine::Row { sec: sec_idx as u32, row, pos: row + 1, size }));
     }
@@ -634,6 +590,7 @@ pub(super) fn try_patch_selection(
     }
     Some(ListView {
         sections: prev_list.sections.clone(),
+        recent: Rc::clone(&prev_list.recent),
         order: Rc::clone(&prev_list.order),
         empty: prev_list.empty,
         lines_inline: (Rc::clone(&prev_list.lines_inline.0), prev_list.lines_inline.1),
@@ -658,8 +615,8 @@ fn build_draft_rows(drafts: &[NavDraft]) -> Vec<DraftRow> {
 
 /// Fast-path draft update for [`ListView`] when only `ViewInput.drafts` changed. Replaces section 0
 /// (`SectionKind::Drafts`) while sharing `sections[1..]`, and reuses `order`, `lines_inline`, and
-/// `lines_shelf` in O(1) whenever draft row UIDs and virtual keys stay identical (e.g. typing on
-/// line 1 of an active draft). Returns `None` when the `Drafts` section appears, disappears, or
+/// `lines_shelf` in O(1) whenever draft row UIDs and virtual keys stay identical.
+/// Returns `None` when the `Drafts` section appears, disappears, or
 /// breaks layout invariants so callers fall back cleanly to full [`project`].
 pub(super) fn try_patch_drafts(prev_list: &ListView, next_drafts: &[NavDraft]) -> Option<ListView> {
     if prev_list.empty || next_drafts.is_empty() {
@@ -693,6 +650,7 @@ pub(super) fn try_patch_drafts(prev_list: &ListView, next_drafts: &[NavDraft]) -
         heading: None,
         collapsible: false,
         collapsed: false,
+        entry_count: next_rows.len(),
         rows: next_rows.into_iter().map(Row::Draft).collect(),
         hidden_mark: None,
         hidden_sessions: Rc::clone(&prev_sec.hidden_sessions),
@@ -720,6 +678,7 @@ pub(super) fn try_patch_drafts(prev_list: &ListView, next_drafts: &[NavDraft]) -
     };
     Some(ListView {
         sections,
+        recent: Rc::clone(&prev_list.recent),
         order,
         empty: false,
         lines_inline,

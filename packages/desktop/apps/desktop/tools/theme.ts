@@ -30,12 +30,12 @@ export function desktopPalette(source = readThemeTokens()) {
     return result
   }
   return {
-    name: "OpenCode",
+    name: "IMOY",
     blend: { mode: "srgb", over: "background-bg-base" },
     palette: Object.fromEntries(palette),
     light: colors("light"),
     dark: colors("dark"),
-    numbers: { "radius-panel": 10, "radius-row": 6, "inset-shell": 8, "container-session": 744 },
+    numbers: { "radius-panel": 18, "radius-row": 9, "inset-shell": 8, "container-session": 744 },
   }
 }
 

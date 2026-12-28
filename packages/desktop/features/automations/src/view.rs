@@ -5,7 +5,7 @@ use std::rc::Rc;
 use opencode_i18n::t;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::widgets::button;
-use rune::{Align, Color, El, TextStyle, Tx, col, el, icon, row, spacer, text};
+use rune::{Align, El, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_kit::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Loader, TextInput};
 use rune_theme_opencode::icons as ic;
 
@@ -174,9 +174,8 @@ fn sidebar_header_inner(s: &dyn AutomationsHost, ops: &dyn ViewOps, p: &Pal, has
     let search = ops.wire_search(search, !st.query.text.is_empty())
         .build(k)
         .key("automations-search")
-        .radius(6.0)
-        .fill(if st.query.text.is_empty() { Color::TRANSPARENT } else { p.hover })
-        .hover(p.hover);
+        .radius(6.0);
+    let search = opencode_ui::widgets::search_field(p, &st.query, search);
 
     col().w_full()
         .child(title_row)

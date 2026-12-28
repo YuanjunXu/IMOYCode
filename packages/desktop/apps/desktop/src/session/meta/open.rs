@@ -537,7 +537,7 @@ impl App {
             self.save_tabs();
         }
         if let Some(pid) = self.session(&root).and_then(|s| self.project_for_session(s)).map(|p| p.id.clone()) {
-            self.touch_project(&pid);
+            self.note_project_activity(&pid);
         }
         let prepare_diff_now = match (&*self.source, mode) {
             (Source::Fixture, _) => true,

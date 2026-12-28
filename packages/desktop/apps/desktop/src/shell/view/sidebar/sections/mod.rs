@@ -215,7 +215,6 @@ pub(crate) fn list(s: &App, p: &Pal, lead: Option<El>) -> El {
         let moved = !dragging && was_placed.get(uid).is_some_and(|was| &**was != at);
         look::Place { over, hidden: tab_hidden(uid), bare: false, moved }
     };
-    let list_header = super::section_head::list_header(s, p);
     let mut items = col().key(sec::ITEMS_KEY).w_full().mt(-REACH).motion(GLIDE).on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
         tx.live_only();
         let live = s.kernel.slots.untracked(&LIVE);
@@ -362,7 +361,6 @@ pub(crate) fn list(s: &App, p: &Pal, lead: Option<El>) -> El {
         .pb(if picked { BAR_ROOM } else { FADE })
         .motion(Spring::NONE)
         .children(lead)
-        .child(list_header)
         .child(items);
     let scroll_pos = live.scroll_pos.clone();
     let [top_fade, bot_fade] = scroll_fades(std::rc::Rc::as_ptr(&scroll_pos).addr());
@@ -396,16 +394,16 @@ pub(crate) fn list(s: &App, p: &Pal, lead: Option<El>) -> El {
     let scroll = session_view::scroller::scroller(sec::SCROLL_KEY)
         .bar(session_view::scroller::Bar::Hidden)
         .build::<App>(p, viewport, col().key("gutter").w_full().pl(GUTTER).child(content));
-    // Stationary edge-pinned gradient overlays over `p.bg_deep` replace `ScrollFade::feather`
+    // Stationary edge-pinned gradient overlays over `p.bg_base` replace `ScrollFade::feather`
     // so vertical tab scrolling stays in the main render pass with zero offscreen `Kind::Layer`.
     // `live_h_frac` scales each scrim's height proportionally to hidden scroll distance (`0..=FADE`).
-    let clear = p.bg_deep.alpha(0.0);
+    let clear = p.bg_base.alpha(0.0);
     let top_scrim = el()
         .key("sections-fade-top")
         .pin(Some(-GUTTER), Some(0.0), Some(0.0), None)
         .h(FADE)
         .origin(0.5, 0.0)
-        .linear_gradient(std::f32::consts::PI, [(0.0, p.bg_deep), (1.0, clear)])
+        .linear_gradient(std::f32::consts::PI, [(0.0, p.bg_base), (1.0, clear)])
         .live_h_frac(&top_fade)
         .inert()
         .a11y_hidden();
@@ -414,7 +412,7 @@ pub(crate) fn list(s: &App, p: &Pal, lead: Option<El>) -> El {
         .pin(Some(-GUTTER), None, Some(0.0), Some(0.0))
         .h(FADE)
         .origin(0.5, 1.0)
-        .linear_gradient(0.0, [(0.0, p.bg_deep), (1.0, clear)])
+        .linear_gradient(0.0, [(0.0, p.bg_base), (1.0, clear)])
         .live_h_frac(&bot_fade)
         .inert()
         .a11y_hidden();

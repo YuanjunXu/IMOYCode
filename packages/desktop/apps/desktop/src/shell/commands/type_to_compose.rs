@@ -343,6 +343,7 @@ impl App {
     pub(crate) fn composer_uncovered(&self) -> bool {
         let menus = self.kernel.slots.get(&crate::session_menu::MENUS);
         self.composer_mounted()
+            && !crate::panels::preview::active(self)
             && !modal_or_narrow_blocks_composer(self)
             && !self.kernel.slots.get(&crate::switcher::SWITCHER).is_open()
             && !self.kernel.slots.get(&crate::project_switcher::PROJECT_SWITCHER).is_open()

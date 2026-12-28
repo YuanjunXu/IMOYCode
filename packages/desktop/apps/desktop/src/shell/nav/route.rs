@@ -5,19 +5,6 @@
 use opencode_kit::servers::ServerKey;
 
 impl crate::App {
-    /// Keeps Home open when a returning window explicitly saved an empty tab list (`tabs: []`),
-    /// distinguishing it from a brand-new window (`tabs` absent) or an explicit `--directory`.
-    pub(crate) fn keep_restored_empty_home(&mut self) {
-        if *self.route == Route::Home
-            && !self.window.fresh
-            && crate::arg("--directory").is_none()
-            && !crate::storage::seed_deferred()
-            && !(crate::launch::onboarding::eligible_for_onboarding(self) && crate::launch::onboarding::is_pending())
-        {
-            *self.gestures.home_open = true;
-        }
-    }
-
     /// Home is still the persisted fallback for an empty window. Resolve it after
     /// restore and first-launch onboarding have had a chance to choose a tab.
     pub(crate) fn resolve_landing(&mut self, tx: &mut rune::Tx) -> bool {
@@ -40,7 +27,7 @@ impl crate::App {
         {
             return false;
         }
-        if let Some(tab) = self.tabs.iter().rev().find(|t| self.tab_visible(t)) {
+        if let Some(tab) = self.tabs.iter().rev().find(|t| self.tab_visible(t) && !crate::tabs::strip_motion::closing(self, t)) {
             self.select_tab(&tab.uid(), tx);
             return true;
         }

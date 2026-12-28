@@ -199,17 +199,18 @@ pub fn combobox_field(input: El, active: Option<String>) -> El {
     match active { Some(id) => input.active_descendant(id), None => input }
 }
 
-/// Single-line transparent search input using `.command-palette-compact`'s half-strength base ink.
+/// 搜索框默认使用主题占位文字色。
 pub fn compact_search_field(edit: &TextEdit, p: &Pal, key: &'static str, placeholder: &'static str) -> El {
-    compact_search_field_colored(edit, p, key, placeholder, p.text.alpha(p.text.a * 0.5))
+    compact_search_field_colored(edit, p, key, placeholder, p.faint)
 }
 
 /// Compact search row: leading icon or back button, single-line input, and optional trailing clear
 /// button (`>= 36 pt` tall under [`crate::style::touch_controls`] so `36×36` clear buttons fit
 /// without overflow).
-pub fn compact_search_row(key: &'static str, m: SearchRowMetrics, leading: El, input: El, trailing: Option<El>) -> El {
+pub fn compact_search_row(p: &Pal, edit: &TextEdit, key: &'static str, m: SearchRowMetrics, leading: El, input: El, trailing: Option<El>) -> El {
     let h = if crate::style::touch_controls() { m.h.max(36.0) } else { m.h };
-    row().key(key).h(h).pl(m.pl).pr(m.pr).gap(m.gap).center_y().child(leading).child(input).children(trailing)
+    let field = row().key(key).h(h).pl(m.pl).pr(m.pr).gap(m.gap).center_y().radius(6.0).child(leading).child(input).children(trailing);
+    crate::widgets::search_field(p, edit, field)
 }
 
 /// Compact icon button (`20×20 pt` with `4 pt` corners on desktop; expanded to a `36×36 pt`
@@ -267,7 +268,7 @@ pub fn compact_rows_height(count: usize) -> f32 { count as f32 * (COMPACT_ROW_H 
 /// Compact search-list option row (`32 pt` tall, `8/6 pt` horizontal padding, `6 pt` corners).
 pub fn compact_option_row(p: &Pal, key: String, label: String, active: bool, gap: f32) -> El {
     row().key(key).role("option").label(label).focus_selected(active).w_full().h(COMPACT_ROW_H).pl(8.0).pr(6.0).gap(gap).center_y().radius(6.0)
-        .fill(if active { p.hover } else { Color::TRANSPARENT }).transition(Transition::none()).motion(Spring::NONE)
+        .fill(p.row_fill(active)).transition(Transition::none()).motion(Spring::NONE)
 }
 
 /// `Bar::MenuScroll` listbox scroller (`role="listbox"`, `scroll_h` tall).

@@ -3,6 +3,7 @@
 mod dispatch;
 mod fast_keys;
 mod focus;
+pub(crate) mod preview;
 mod root_cache;
 mod tabs_stamp;
 pub(crate) use focus::{
@@ -130,6 +131,14 @@ impl PanelsHost for App {
             })
     }
 
+    fn draft_preview(&self) -> bool {
+        !self.settings_open() && !self.narrow() && matches!(*self.route, crate::Route::Draft(_))
+    }
+
+    fn preview_fullscreen(&self) -> bool {
+        preview::active(self)
+    }
+
     fn session_has_header(&self, sid: &str) -> bool {
         crate::session_state::view(self, sid) == crate::session_state::View::Session
     }
@@ -176,7 +185,7 @@ impl PanelsHost for App {
         )
             .hash(&mut h);
         PanelChrome {
-            top: c.top(),
+            top: if preview::active(self) { opencode_ui::widgets::SHELL_GAP } else { c.top() },
             foot: c.foot(),
             stamp: h.finish(),
         }
@@ -766,13 +775,14 @@ impl Feature<App> for PanelsFeature {
                 |s, tx| s.toggle_side_region(tx),
             )
             .bind_id(Bind::SideToggle.id())
-            .when(|s| s.in_root_session() && !s.narrow()),
+            .when(|s| (s.in_root_session() || matches!(*s.route, crate::Route::Draft(_))) && !s.narrow()),
         );
         focus::register(builder);
+        preview::register(builder);
         builder.schedule(
             crate::tick::stage::REACT_PANELS,
             "panels.poll",
-            |s, _, tx| s.poll_panels(tx),
+            |s, _, tx| s.poll_panels(tx) | preview::reconcile(s, tx),
         );
     }
 }

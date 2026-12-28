@@ -210,7 +210,7 @@ fn section_card(
         .collect();
     let mut block = col()
         .radius(6.0)
-        .fill(p.bg_deep)
+        .fill(p.bg_base)
         .motion(super::GLIDE)
         .child(super::header::preview_header(s, p, section, &tab_indices, lifted));
     if !section.collapsed {

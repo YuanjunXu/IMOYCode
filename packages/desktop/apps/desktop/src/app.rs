@@ -496,9 +496,6 @@ impl App {
         let allow_send = !flag("--read-only") && attended();
         let init_base = had_first.then(|| server.base.clone());
         *self.source = Source::Live { server, requests: None, writes: None, allow_send };
-        if !is_settings && explicit_session.is_none() && doc.tabs.as_ref().is_some_and(Vec::is_empty) && doc.unread_tabs.is_empty() {
-            self.keep_restored_empty_home();
-        }
         if let Some(base) = init_base {
             let saved = tabs::load_projects_for_key(servers::runtime::active(self), &base);
             self.init_used_projects(projects::ProjectSeed::Live(saved));
@@ -788,9 +785,11 @@ impl App {
         self.close_picker(false);
         self.close_project_switcher(false);
         self.project_state.home_menu_open = false;
-        if let Some(dir) = dir.filter(|d| !d.is_empty()) {
-            let server = crate::servers::runtime::active(self).clone();
-            self.sidebar_inbox.branches.enqueue(&server, [dir.clone()]);
+        if let Some(dir) = dir {
+            if !dir.is_empty() {
+                let server = crate::servers::runtime::active(self).clone();
+                self.sidebar_inbox.branches.enqueue(&server, [dir.clone()]);
+            }
             *self.default_dir = dir;
         }
         self.new_draft_tab(tx);

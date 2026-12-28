@@ -596,7 +596,7 @@ impl App {
                     if matches!(*s.route, Route::Draft(_))
                         && opencode_kit::path::same(opencode_kit::path::trim(s.draft_dir()), opencode_kit::path::trim(&dir_owned))
                     {
-                        s.touch_project(&loc.project_id);
+                        s.note_project_activity(&loc.project_id);
                     }
                     tx.instant();
                 });

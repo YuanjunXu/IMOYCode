@@ -1640,7 +1640,7 @@
   "ui.message.time.hoursAgo": "{{count}}小時前",
   "ui.message.time.justNow": "剛剛",
   "ui.message.time.minutesAgo": "{{count}}分鐘前",
-  "ui.message.tokensPerSecond": "{{value}} 詞元/秒",
+  "ui.message.tokensPerSecond": "{{value}} tokens/秒",
   "ui.message.undoMessage": "復原",
   "ui.message.voice": "語音",
   "ui.messageNav.newMessage": "新訊息",

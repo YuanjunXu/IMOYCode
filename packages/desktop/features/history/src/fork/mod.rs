@@ -752,7 +752,7 @@ pub fn view<H: ForkHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El; 2] {
         .on_input_key(|s: &mut H, ev, tx| key_or_shortcut(s, ev, tx));
     let clear = typed.then(|| dlg::compact_clear_button(p, "fork-clear", &ic::CIRCLE_XMARK).on_press(|s: &mut H, tx: &mut Tx| clear_search(s, tx)));
     let search_metrics = dlg::SearchRowMetrics { pr: if typed { 2.0 } else { 6.0 }, ..dlg::COMPACT_SEARCH_ROW_WIDE };
-    let search = dlg::compact_search_row("fork-field", search_metrics, dlg::compact_search_icon(p), search_input, clear);
+    let search = dlg::compact_search_row(p, &host.fork().search, "fork-field", search_metrics, dlg::compact_search_icon(p), search_input, clear);
 
     let max_scroll_h = (max_h - dlg::COMPACT_HEAD_H - dlg::COMPACT_SECTION_H).max(0.0);
     let (list, scroll_h, windowed) = if list_items.is_empty() {

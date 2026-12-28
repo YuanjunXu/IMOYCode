@@ -32,7 +32,7 @@ const TOP_ROW_PAD: f32 = 8.0;
 /// The shell's inset above the sidebar and panels (`--shell-top-inset`).
 const TOP_INSET: f32 = 8.0;
 /// Below a Windows row, Desktop keeps only the panels' outline clear.
-const TOP_INSET_UNDER_ROW: f32 = 1.0;
+pub(super) const TOP_INSET_UNDER_ROW: f32 = 1.0;
 
 /// The window's chrome as this frame's view sees it: plain data read once per frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,12 +75,6 @@ thread_local! {
 /// at 44pt to match macOS's 44pt (8 + 28 + 8) rather than going tighter than macOS.
 const WINDOWS_SIDE_TITLEBAR_H: f32 = 36.0;
 
-/// The titlebar's height in window points at the app's `zoom`, for `Cx::titlebar_height`.
-/// Grows with a zoom in and holds zoomed out, as Windows caption buttons do (`titleBarOverlay`).
-pub(crate) fn titlebar_height(zoom: f32) -> f32 {
-    TITLEBAR_H * zoom.max(1.0)
-}
-
 /// The main window's Windows/Linux titlebar height for `layout` at `zoom`.
 pub(crate) fn layout_titlebar_height(layout: TabLayout, zoom: f32) -> f32 {
     let base = if WINDOWS && layout == TabLayout::Vertical { WINDOWS_SIDE_TITLEBAR_H } else { TITLEBAR_H };
@@ -100,10 +94,11 @@ pub(crate) fn mac_titlebar(layout: TabLayout, zoom: f32, bottom: bool) -> Titleb
     }
 }
 
-/// The titlebar macOS declares for the dedicated popped-out Settings window (`shell.tsx`,
-/// `opencode#67759`): 42 pt band with traffic lights at `(14, 14)`.
+pub(super) const SETTINGS_MAC_TITLEBAR_H: f32 = 42.0;
+
+/// 独立设置窗口的原生标题栏。
 pub(crate) fn settings_mac_titlebar() -> Titlebar {
-    Titlebar::new(42.0).traffic_lights(14.0, 14.0)
+    Titlebar::new(SETTINGS_MAC_TITLEBAR_H).traffic_lights(14.0, 14.0)
 }
 
 /// The titlebar `view::app`'s first run sets in a window of the saved layout and zoom
@@ -123,7 +118,7 @@ pub(crate) fn saved_mac_titlebar() -> Titlebar {
 
 /// Notes the window's chrome for this frame's view (`view::app`), drawn at the app's `zoom`.
 /// The insets and `scale` are the view's (`Cx::chrome_insets`, `Cx::env`), at the zoom. On Windows the row
-/// is the titlebar's height (`titlebar_height`), so it lines up with the caption buttons at
+/// is the titlebar's height (`layout_titlebar_height`), so it lines up with the caption buttons at
 /// every zoom: 44pt zoomed out (`44 / min(zoom, 1)` in the shell, as Desktop's), and 44 shell
 /// points zoomed in.
 /// `notch`: the browser reports a top safe area (a phone's status bar or camera housing).

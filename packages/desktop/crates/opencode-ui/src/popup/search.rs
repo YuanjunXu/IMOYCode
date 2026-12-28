@@ -1,7 +1,7 @@
 //! A searchable drawn menu's field (`recently-closed-search`).
 
 use crate::focus::FocusExt as _;
-use crate::palette::{Pal, kit};
+use crate::palette::Pal;
 use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, el, row};
 use rune_theme_opencode::icons as ic;
 
@@ -10,9 +10,7 @@ use super::keys::key;
 use super::state::ops::{PopupOps, choose_at};
 use super::state::{query_changed, refresh};
 
-/// A searchable menu's field and the 4 pt around it (`recently-closed-search m-1`): Desktop's
-/// 28 pt `TextInput` with the magnifying glass, clear until hovered, focused or typed in, where it
-/// takes the hover wash, and its clear button once there's a query.
+/// 搜索框高度包含上下各 4 pt 的留白。
 pub(super) const SEARCH_H: f32 = 28.0 + 8.0;
 
 /// The search field's text: 13/440, the compact line height.
@@ -71,7 +69,7 @@ fn search_clear_button(p: &Pal) -> El {
         .center()
         .focus_inset(p)
         .hover_group()
-        .child(rune::icon(&ic::CIRCLE_XMARK, 16.0).color(p.icon_faint).group_color(p.icon))
+        .child(rune::icon(&ic::CIRCLE_XMARK, 16.0).color(p.icon_muted).group_color(p.icon))
 }
 
 #[inline(never)]
@@ -83,8 +81,7 @@ fn search_field_frame(
     input: El,
     clear: Option<El>,
 ) -> El {
-    let k = kit(p);
-    let mut field = row()
+    let field = row()
         .key("popup-search")
         .role("search")
         .label(search_label(placeholder).to_owned())
@@ -95,19 +92,10 @@ fn search_field_frame(
         .gap(6.0)
         .center_y()
         .radius(6.0)
-        .hover(if typed || focused { rune::Color::TRANSPARENT } else { p.hover })
         .child(rune::icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted))
-        .child(input);
-    if typed || focused {
-        field = field.fill(p.hover);
-    }
-    if focused {
-        field = field.border(1.0, k.c.border_focus);
-    }
-    if let Some(clear) = clear {
-        field = field.child(clear);
-    }
-    row().key("popup-search-wrap").w_full().padding(4.0).child(field)
+        .child(input)
+        .children(clear);
+    row().key("popup-search-wrap").w_full().padding(4.0).child(crate::widgets::search_surface(p, field, focused, typed))
 }
 
 #[inline(never)]

@@ -17,9 +17,9 @@ pub use opencode_ui::popover::{
 };
 
 /// The search field over the commands menu and the history list (`editor.tsx:1293, 1360`):
-/// `px-2 py-1` round a 13/20 line in `text-base`, its placeholder `text-faint`, no border.
+/// `px-2 py-1` round a 13/20 line in `text-base`, its placeholder `text-faint`.
 pub fn suggest_search<H: MentionsHost + 'static>(p: &Pal, edit: &TextEdit, label: &str, placeholder: &str) -> El {
-    composer_search_row(
+    composer_search_row(p, edit,
         composer_search_shell(p, edit, label, placeholder, false, None)
             .on_edit(|s: &mut H| s.suggest_search_mut())
             .on_input_change(|s: &mut H, tx: &mut Tx| s.suggest_query(tx))

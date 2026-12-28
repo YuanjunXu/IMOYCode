@@ -24,7 +24,7 @@ pub(super) fn field(s: &App, p: &Pal, selected: Option<&model::Project>, width: 
         None => input,
     };
     // Not `search`: that key is the titlebar's and the sidebar's Search sessions button.
-    let mut field = row()
+    let field = row()
         .key("home-search")
         .w_full()
         .h(36.0)
@@ -32,9 +32,8 @@ pub(super) fn field(s: &App, p: &Pal, selected: Option<&model::Project>, width: 
         .pr(8.0)
         .gap(8.0)
         .center_y()
-        .radius(6.0)
-        .fill(if s.search.focused { p.layer2 } else { p.search_bg })
-        .hover(p.layer2)
+        .radius(6.0);
+    let mut field = opencode_ui::widgets::search_field(p, &s.search, field)
         .child(icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted))
         .child(
             // The input's 24 line (13/24, `home-sessions`, no negative tracking), which its selection fills.
@@ -207,8 +206,7 @@ fn panel(s: &App, p: &Pal, selected: Option<&model::Project>, results: &[&Sessio
             .child(text(opencode_i18n::t!("rune.search.partial")).font(session_view::style::UI_SMALL).color(p.muted))))
 }
 
-/// `HomeSessionSearchResultRow`: 40 tall, `pl-[18px] pr-6`, the overlay when hovered or
-/// highlighted; the pointer highlights it.
+/// 搜索结果支持指针和键盘高亮。
 #[allow(clippy::too_many_arguments)]
 fn result_row(
     s: &App,
@@ -247,7 +245,8 @@ fn result_row(
             .gap(if cfg!(target_arch = "wasm32") { 8.0 } else { 6.0 })
             .center_y()
             .hover_group()
-            .hover(if selected { rune::Color::TRANSPARENT } else { p.hover })
+            .fill(p.row_fill(selected))
+            .hover(p.row_hover(selected))
             .on_hover_change(move |s: &mut App, inside, tx: &mut Tx| {
                 if super::list::on_home_row_hover(s, &hover_id, inside, true, tx) {
                     tx.instant();
@@ -274,9 +273,6 @@ fn result_row(
             .child(parts.avatar)
             .child(parts.labels)
             .children(parts.ring);
-        if selected {
-            r = r.fill(p.hover);
-        }
         if let Some(desc) = description {
             r = r.description(desc.to_owned());
         }

@@ -287,11 +287,13 @@ pub fn page(p: &Pal, key: &str, header: El, body: El) -> El {
 /// [`page`]; `sectioned` gives the body Desktop's `settings-tab-body--sectioned` 32 pt top.
 #[inline(never)]
 pub fn page_with(p: &Pal, key: &str, header: El, body: El, sectioned: bool) -> El {
+    // 吸顶标题需要遮住滚动内容，底色与面板下方的窗口保持一致。
+    let backdrop = if crate::compact() { p.bg_base } else { p.bg_deep };
     let fade = el()
         .key("settings-tab-header-fade")
         .pin(Some(0.0), None, Some(0.0), Some(-24.0))
         .h(24.0)
-        .gradient(p.bg_base, p.bg_base.alpha(0.0));
+        .gradient(backdrop, backdrop.alpha(0.0));
     col()
         .key(key.to_owned())
         .w_full()
@@ -300,8 +302,8 @@ pub fn page_with(p: &Pal, key: &str, header: El, body: El, sectioned: bool) -> E
             col()
                 .key("settings-tab-header-band")
                 .w_full()
-                .pt(if crate::compact() { 12.0 } else { 48.0 })
-                .fill(p.bg_base)
+                .pt(if crate::compact() { 12.0 } else { 20.0 })
+                .fill(backdrop)
                 .sticky_top(0.0)
                 .child(header)
                 .child(fade),
@@ -484,14 +486,10 @@ fn filter_input_face(p: &Pal, key: &str, placeholder: &str, edit: &TextEdit) -> 
 #[inline(never)]
 pub(crate) fn filter_box(p: &Pal, key: &str, focused: bool, typed: bool, input: El, clear: Option<El>, trailing: Option<El>) -> El {
     let (pr, gap) = if trailing.is_some() { (6.0, 6.0) } else { (8.0, 8.0) };
-    let mut box_el = row().key(key.to_owned()).w_full().h(36.0).pr(pr).gap(gap).center_y().radius(6.0)
-        .fill(if focused || typed { p.layer2 } else { p.search_bg }).hover(p.layer2)
+    let box_el = row().key(key.to_owned()).w_full().h(36.0).pr(pr).gap(gap).center_y().radius(6.0)
         .child(el().pl(16.0).child(icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted)))
         .child(input).children(clear).children(trailing);
-    if focused {
-        box_el = box_el.box_shadow(rune::Shadow { spread: 1.0, color: p.v2.border_focus, inset: true, ..rune::Shadow::default() });
-    }
-    el().w_full().px(1.0).child(box_el)
+    el().w_full().px(1.0).child(opencode_ui::widgets::search_surface(p, box_el, focused, typed))
 }
 
 /// `.settings-tab-search.settings-filter-search` (`SettingsSearchField`, `settings.css:2092-2120`,

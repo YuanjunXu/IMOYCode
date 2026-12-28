@@ -13,7 +13,7 @@ use opencode_ui::popup::{self, Item, Menu, PopupHost};
 use opencode_ui::scroller::{Bar, scroller};
 use opencode_ui::style::UI;
 use opencode_ui::widgets::{self, DialogKind, Fit};
-use rune::{Align, Color, Cx, El, Key, KeyEvent, TextStyle, Transition, Tx, col, row, spacer, text};
+use rune::{Align, Cx, El, Key, KeyEvent, TextStyle, Transition, Tx, col, row, spacer, text};
 use rune_kit::{ButtonVariant, Switch};
 use rune_theme_opencode::icons as ic;
 
@@ -146,7 +146,7 @@ fn list<H: McpHost + PopupHost + 'static>(s: &H, p: &Pal, open: &Dialog, tall: b
     let results = build_list_results(p, total, row_els);
     // `SearchList`'s `MenuScroll` (`mcp-dialog.tsx:231`, `search-list.tsx:319`).
     let scroll = scroller("mcp-scroll").bar(Bar::MenuScroll).build::<H>(p, col().w_full().shrink().min_h(0.0), results);
-    build_list_frame(p, search_input, scroll)
+    build_list_frame(p, &open.search, search_input, scroll)
 }
 
 fn server_row<H: McpHost + PopupHost + 'static>(s: &H, p: &Pal, server: &ServerKey, dir: &str, m: &McpServer, active: bool, tall: bool) -> El {
@@ -296,8 +296,8 @@ struct DetailButtons {
     retry_btn: El,
 }
 
-fn build_list_frame(p: &Pal, search_input: El, scroll: El) -> El {
-    let search_field = dlg::compact_search_row("mcp-search-field", dlg::COMPACT_SEARCH_ROW, dlg::compact_search_icon(p), search_input, None).w_full();
+fn build_list_frame(p: &Pal, edit: &rune::TextEdit, search_input: El, scroll: El) -> El {
+    let search_field = dlg::compact_search_row(p, edit, "mcp-search-field", dlg::COMPACT_SEARCH_ROW, dlg::compact_search_icon(p), search_input, None).w_full();
     // `.command-palette-compact` (`commands/dialog.css:145-158`): 6 above, 6 to the 1 pt
     // `scaleY(0.5)` hairline, 2 below.
     let search = col()
@@ -329,7 +329,7 @@ fn server_row_shell(p: &Pal, m: &McpServer, active: bool, tall: bool, trailing: 
         .gap(16.0)
         .center_y()
         .radius(6.0)
-        .fill(if active { p.hover } else { Color::TRANSPARENT })
+        .fill(p.row_fill(active))
         .transition(Transition::none())
         .child(
             row()

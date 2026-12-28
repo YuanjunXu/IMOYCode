@@ -4,6 +4,41 @@
 
 use super::*;
 
+pub(super) fn with_preview(
+    s: &App, p: &Pal, cx: &mut Cx<App>, root: El, win_w: f32, bottom: f32, main: [f32; 2],
+) -> El {
+    let controls = |button: El| button.paint_order(1).paint_contained(main);
+    let mut root = root;
+    if win_w > 0.0 && let Some(button) = crate::panels::view::fullscreen_button(s, p) {
+        root = root.child(controls(button.on_press(crate::panels::preview::toggle)));
+    }
+    root
+        .children(crate::panels::view::side_toggle(s, p).map(|toggle| {
+            let toggle = match s.active_session_id() {
+                Some(id) if !crate::panels::view::toggle_in_strip(s) => {
+                    rune_kit::ScrollBar::scroll_bar_hover(toggle, &format!("scroll-{id}"))
+                }
+                _ => toggle,
+            };
+            controls(toggle)
+        }))
+        .children((win_w > 0.0 && draft_preview::visible(s)).then(|| draft_preview::view(s, p, win_w).paint_contained(main)))
+        .child(crate::panels::view::side_region(s, p, win_w, bottom, main, cx))
+}
+
+pub(super) fn fullscreen_preview(s: &App, p: &Pal, cx: &mut Cx<App>) -> El {
+    let top = if cx.is_full_screen() { cx.full_screen_top_inset() } else { cx.chrome_insets().height };
+    let width = cx.window_width();
+    s.kernel.slots.untracked(&crate::panels::SIDE).laid_w.set(width);
+    // 保持预览的节点路径，切换全屏时沿用原来的标签和滚动位置。
+    let root = row().key("window").w_full().h_full().pl(SHELL_GAP);
+    let root = with_preview(s, p, cx, root, width, 0.0, [0.0, top]);
+    let content = el().key("window-main").w_full().h_full().child(root);
+    let body = row().key("window-body").w_full().grow(1.0).min_h(0.0).child(content);
+    let window = col().key("window-column").w_full().h_full().pt(top).fill(p.bg_deep).child(body);
+    crate::dropzone::screen(window, false)
+}
+
 /// The sidebar as a region: a keystroke elsewhere builds none of it. Everything it shows is
 /// `Tracked` state it reads, but the palette, the chrome, the language (its direction) and the
 /// plugins' sidebar items and measured scrollbar gutters, which are shared with its inner regions.
@@ -126,7 +161,7 @@ pub(super) fn automations_region(s: &App, p: &Pal, panel_sz: [f32; 2]) -> El {
 pub(super) fn settings_region(s: &App, p: &Pal, settings_sz: (f32, f32)) -> El {
     // Sync thread-local `ROWS_WRAP` / `COMPACT` before checking the cache so multi-window hits
     // (main vs. popped-out Settings) always keep this window's own panel layout width.
-    let narrow = settings_sz.0 > 0.0 && settings_sz.0 < 800.0;
+    let narrow = crate::settings::shell::is_narrow(settings_sz.0);
     crate::settings::note_panel_width(if narrow { settings_sz.0 - 8.0 } else { 0.0 }, s.layout.narrow.sm());
     let pages = s.kernel.slots.untracked(&crate::settings::SETTINGS_PAGES);
     let active_page = &pages.page;

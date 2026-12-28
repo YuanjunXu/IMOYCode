@@ -249,9 +249,9 @@ fn new_tab_view_in_pane_inner(
         .key("side-launchers")
         .w_full()
         .max_w(560.0)
-        .pt(48.0)
-        .pb(40.0)
-        .gap(12.0)
+        .pt(22.0)
+        .pb(24.0)
+        .gap(10.0)
         .children(top_slots);
 
     for &(plugin, ref desc, launch) in &reg.launchers {
@@ -259,7 +259,7 @@ fn new_tab_view_in_pane_inner(
             continue;
         }
         let id = desc.id;
-        let card = wire_card(launcher_card_shell(host, p, plugin, desc, retain_pose), launch, id);
+        let card = wire_card(launcher_card_shell(host, p, plugin, desc, retain_pose, pane_w), launch, id);
         list = list.child(card);
     }
     if !bottom_slots.is_empty() {
@@ -271,7 +271,7 @@ fn new_tab_view_in_pane_inner(
         .w_full()
         .grow(1.0)
         .min_h(0.0)
-        .px(24.0)
+        .px(18.0)
         .scroll(ScrollSpec { stick_bottom: false })
         .child(row().w_full().center().child(list));
 
@@ -346,6 +346,7 @@ fn launcher_card_shell(
     plugin: &'static str,
     desc: &PanelLauncherDesc,
     retain_pose: bool,
+    pane_w: f32,
 ) -> El {
     let mut left = row()
         .gap(8.0)
@@ -353,8 +354,8 @@ fn launcher_card_shell(
         .grow(1.0)
         .min_w(0.0)
         .child(icon(&desc.icon, 16.0).color(p.icon_muted))
-        .child(text(desc.title.clone()).font(UI).color(p.text));
-    if let Some(detail) = &desc.description {
+        .child(text(desc.title.clone()).font(UI).color(p.text).shrink().min_w(0.0).truncate());
+    if pane_w >= 340.0 && let Some(detail) = &desc.description {
         let label = text(detail.clone()).font(UI).color(p.muted);
         let label = if retain_pose {
             label.truncate()
@@ -373,16 +374,19 @@ fn launcher_card_shell(
         .px(14.0)
         .gap(16.0)
         .center_y()
-        .radius(8.0)
-        .fill(p.layer1)
-        .border(0.5, p.border)
+        .radius(11.0)
+        .fill(p.bg_base)
+        .border(1.0, p.border)
         .border_layout()
         .hover(p.layer2)
+        .press(p.row_active)
         .child(left);
     // Its shortcut as Desktop's neutral `Keybind` chips.
-    let caps = desc.keycaps(host);
-    if !caps.is_empty() {
-        card = card.child(keymap::chips(p, caps));
+    if pane_w >= 288.0 {
+        let caps = desc.keycaps(host);
+        if !caps.is_empty() {
+            card = card.child(keymap::chips(p, caps));
+        }
     }
     card
 }

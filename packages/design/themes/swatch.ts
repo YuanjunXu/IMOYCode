@@ -13,14 +13,6 @@ export type ThemeSwatchColors = {
 
 const MIN_SWATCH_CONTRAST = 3.2
 
-const SIGNATURE_OVERRIDES = new Map<string, Readonly<Record<ResolvedMode, readonly [HexColor, HexColor]>>>([
-  ["oc-2", { dark: ["#e4e5e9", "#3b5cf6"], light: ["#034cff", "#171717"] }],
-  ["gruvbox", { dark: ["#fabd2f", "#fb4934"], light: ["#b57614", "#9d0006"] }],
-  ["monokai", { dark: ["#a6e22e", "#f92672"], light: ["#5e8b00", "#d91c5c"] }],
-  ["zenburn", { dark: ["#cc9393", "#7f9f7f"], light: ["#9c4f4f", "#476b47"] }],
-  ["rosepine", { dark: ["#ebbcba", "#9ccfd8"], light: ["#b4637a", "#286983"] }],
-])
-
 const swatchCache = new WeakMap<DesktopTheme, Partial<Record<ResolvedMode, ThemeSwatchColors>>>()
 
 function normalizeHex(value: string | undefined): HexColor | undefined {
@@ -87,41 +79,30 @@ function computeThemeSwatch(theme: DesktopTheme, mode: ResolvedMode): ThemeSwatc
   const variant = isDark ? theme.dark : theme.light
   const tokens = resolveThemeVariantV2(variant, isDark)
 
-  const sidebar = resolveTokenHex(
-    tokens,
-    isDark ? "v2-background-bg-base" : "v2-grey-200",
-    isDark ? "#161616" : "#f2f2f2",
-  )
+  const stage = resolveTokenHex(tokens, "v2-background-bg-base", isDark ? "#171a21" : "#ffffff")
+  const sidebar = resolveTokenHex(tokens, "v2-background-bg-deep", stage)
+  const surface = resolveTokenHex(tokens, "v2-background-bg-layer-03", sidebar)
+  const bgAccent = resolveTokenHex(tokens, "v2-background-bg-accent", isDark ? "#2997ff" : "#0066ff")
+  if (variant.v2Overrides?.["v2-background-bg-accent"]) {
+    return {
+      sidebar,
+      stage,
+      surface,
+      primary: bgAccent,
+      accent: resolveTokenHex(tokens, "v2-text-text-accent", bgAccent),
+    }
+  }
 
-  const stage = resolveTokenHex(
-    tokens,
-    isDark ? "v2-background-bg-layer-01" : "v2-background-bg-base",
-    isDark ? "#242424" : "#ffffff",
-  )
-
-  const surface = resolveTokenHex(
-    tokens,
-    isDark ? "v2-background-bg-layer-02" : "v2-grey-300",
-    isDark ? "#2e2e2e" : "#eeeeee",
-  )
-
-  const bgAccent = resolveTokenHex(tokens, "v2-background-bg-accent", isDark ? "#3b5cf6" : "#034cff")
-  const override = SIGNATURE_OVERRIDES.get(theme.id)?.[mode]
   const palette = variant.palette ?? variant.seeds
   const paletteAccent = "accent" in palette ? palette.accent : undefined
 
-  const rawPrimary = override
-    ? override[0]
-    : (normalizeHex(palette.primary) ?? normalizeHex(palette.interactive) ?? bgAccent)
-
-  const rawAccent = override
-    ? override[1]
-    : ([paletteAccent, palette.info, palette.error, palette.warning, palette.success]
-        .map((candidate) => normalizeHex(candidate))
-        .find((candidate): candidate is HexColor => candidate !== undefined && candidate !== rawPrimary) ?? rawPrimary)
-
-  const primary = theme.id === "oc-2" ? rawPrimary : ensureSwatchContrast(rawPrimary, stage)
-  const accent = theme.id === "oc-2" ? rawAccent : ensureSwatchContrast(rawAccent, stage)
+  const rawPrimary = normalizeHex(palette.primary) ?? normalizeHex(palette.interactive) ?? bgAccent
+  const rawAccent =
+    [paletteAccent, palette.info, palette.error, palette.warning, palette.success]
+      .map((candidate) => normalizeHex(candidate))
+      .find((candidate): candidate is HexColor => candidate !== undefined && candidate !== rawPrimary) ?? rawPrimary
+  const primary = ensureSwatchContrast(rawPrimary, stage)
+  const accent = ensureSwatchContrast(rawAccent, stage)
 
   return { sidebar, stage, surface, primary, accent }
 }

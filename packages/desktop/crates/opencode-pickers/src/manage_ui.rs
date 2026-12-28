@@ -241,7 +241,7 @@ pub(super) fn search_field_face(p: &Pal, search: &TextEdit) -> El {
 }
 
 #[inline(never)]
-pub(super) fn search_row(p: &Pal, field: El) -> El {
+pub(super) fn search_row(p: &Pal, search: &TextEdit, field: El) -> El {
     // `manage-models-search` (`providers/models/manage.css:1-9`, `#64882`): 8 pt sides & bottom,
     // 32 pt field, 6 pt gap to a full-width hairline across the dialog.
     col()
@@ -250,9 +250,9 @@ pub(super) fn search_row(p: &Pal, field: El) -> El {
         .px(8.0)
         .pb(8.0)
         .gap(6.0)
-        .child(
+        .child(opencode_ui::widgets::search_field(p, search,
             row()
-                .key("field")
+                .key("field").radius(6.0)
                 .h(32.0)
                 .w_full()
                 .pl(8.0)
@@ -261,7 +261,7 @@ pub(super) fn search_row(p: &Pal, field: El) -> El {
                 .center_y()
                 .child(icon(&ic::MAGNIFYING_GLASS, 16.0).color(p.icon_muted))
                 .child(field),
-        )
+        ))
         .child(rune::hairline(p.border).key("manage-models-rule").mx(-8.0))
 }
 

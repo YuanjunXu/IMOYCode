@@ -46,7 +46,7 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
         rows = rows.child(super::servers::groups(s, p, false, row_w));
     } else if used.is_empty() {
         // `HomeProjectEmpty`: Add project, disabled (60%) while the server is down (`view.tsx:619`).
-        let add = nav_row(p, "home-add-project-empty", &ic::FOLDER_ADD_LEFT, t!("home.project.add")).w_full();
+        let add = nav_row(p, "home-add-project-empty", &ic::FOLDER_ADD_LEFT, t!("home.project.add"), false).w_full();
         rows = rows.child(if failed {
             add.opacity(0.6).disabled(true)
         } else {
@@ -75,14 +75,14 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
 /// `HomeUtilityNav`: Automations, Settings and Help. Under the projects (`lg:flex-col lg:pr-3`, full-width
 /// rows `gap-1`), or along Home's foot, one at each end.
 pub(super) fn utility(p: &Pal, stacked: bool) -> El {
-    let automations = nav_row(p, "home-automations", &crate::automations::CLOCK, t!("automations.title"))
+    let automations = nav_row(p, "home-automations", &crate::automations::CLOCK, t!("automations.title"), false)
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::open(s, tx));
-    let settings = nav_row(p, "home-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings")).on_press(|s: &mut App, tx: &mut Tx| {
+    let settings = nav_row(p, "home-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), false).on_press(|s: &mut App, tx: &mut Tx| {
         if !s.settings_open() {
             s.toggle_settings(tx);
         }
     });
-    let help = nav_row(p, "home-help", &ic::HELP, t!("sidebar.help"));
+    let help = nav_row(p, "home-help", &ic::HELP, t!("sidebar.help"), false);
     let help = if FEEDBACK_URL.trim().is_empty() {
         help.opacity(0.5).disabled(true)
     } else {
@@ -105,8 +105,8 @@ pub(super) fn utility(p: &Pal, stacked: bool) -> El {
 }
 
 /// `HomeProjectNavButton`: 28 tall, `px-1.5 gap-2`, the normal (16 pt) icon in icon-muted, the
-/// label muted at 440 going to the text colour over the layer-01 hover.
-fn nav_row(p: &Pal, key: &str, glyph: &'static Icon, label: &str) -> El {
+/// label at 440 with the sidebar selection colours.
+fn nav_row(p: &Pal, key: &str, glyph: &'static Icon, label: &str, active: bool) -> El {
     row()
         .key(key)
         .role("button")
@@ -118,10 +118,11 @@ fn nav_row(p: &Pal, key: &str, glyph: &'static Icon, label: &str) -> El {
         .radius(6.0)
         .focus_inset(p)
         .hover_group()
-        .hover(p.layer1)
-        .child(icon(glyph, 16.0).key("icon").color(p.icon_muted))
+        .fill(p.row_fill(active))
+        .hover(p.row_hover(active))
+        .child(icon(glyph, 16.0).key("icon").color(p.row_ink(active, p.icon_muted)))
         // `text-left` on a `flex-1` label: at the left edge right to left too.
-        .child(text(label).font(HOME).color(p.muted).group_color(p.text).grow(1.0).shrink().truncate().align(text_left()))
+        .child(text(label).font(HOME).color(p.row_ink(active, p.muted)).group_color(p.row_ink(active, p.text)).grow(1.0).shrink().truncate().align(text_left()))
 }
 
 /// The project menu's trigger: scoped by server and directory so identical project IDs across
@@ -178,7 +179,7 @@ fn project_row_inner(s: &App, p: &Pal, server: &ServerKey, proj: &model::Project
             let (menu_id, ctx_id) = (Rc::clone(&id), id);
             let (menu_dir, ctx_dir, new_dir) = (Rc::clone(&dir), Rc::clone(&dir), Rc::clone(&dir));
             let (menu_server, ctx_server, new_server, click_server) = (server.clone(), server.clone(), server.clone(), server.clone());
-            let surface = if active { p.layer3 } else { p.layer1 };
+            let surface = p.row_hover_surface(active);
             // `pl-2`, two 20 pt buttons `gap-1`: the fade runs over the first 8.
             let actions_w = 8.0 + 20.0 + 4.0 + 20.0;
             let actions = row()
@@ -216,7 +217,7 @@ fn project_row_inner(s: &App, p: &Pal, server: &ServerKey, proj: &model::Project
                 .focus_inset(p)
                 .hover_group()
                 .child(crate::icons::badge(s, p, Some(proj), &proj.name))
-                .child(text(proj.name.clone()).key("label").font(HOME).color(if active { p.text } else { p.muted }).group_color(p.text).grow(1.0).shrink().truncate().align(text_left()));
+                .child(text(proj.name.clone()).key("label").font(HOME).color(p.row_ink(active, p.muted)).group_color(p.row_ink(active, p.text)).grow(1.0).shrink().truncate().align(text_left()));
             let nav = if failed {
                 nav.opacity(0.6).disabled(true)
             } else {
@@ -277,7 +278,7 @@ fn find_project<'a>(s: &'a App, id: &str, dir: Option<&str>) -> Option<&'a model
     .or_else(|| s.project(id))
 }
 
-fn open_project_menu_in(s: &mut App, id: &str, dir: Option<&str>, anchor: String, tx: &mut Tx) {
+pub(crate) fn open_project_menu_in(s: &mut App, id: &str, dir: Option<&str>, anchor: String, tx: &mut Tx) {
     let Some(proj) = find_project(s, id, dir).cloned() else { return };
     let server = crate::servers::runtime::active(s).clone();
     let unread = project_unread(s, &proj).next().is_some();
@@ -296,7 +297,10 @@ fn open_project_menu_in(s: &mut App, id: &str, dir: Option<&str>, anchor: String
     if local {
         menu = menu.item(Item::new("reveal", super::super::location_card::reveal_label()));
     }
-    menu = menu.item(Item::new("clear", t!("sidebar.project.clearNotifications")).enabled(unread)).separator().item(Item::new("close", t!("common.close")));
+    menu = menu.item(Item::new("clear", t!("sidebar.project.clearNotifications")).enabled(unread));
+    if !crate::projects::catalog::is_default(&server, &proj.directory) {
+        menu = menu.separator().item(Item::new("close", t!("common.close")));
+    }
     popup::open_drawn(s, menu, anchor, tx, move |s: &mut App, picked, tx| {
         // New session and Edit project target the project's server directly; the rest act on it
         // from here.
@@ -483,7 +487,7 @@ pub(crate) fn home_projects_popover(s: &App, p: &Pal) -> Option<[El; 2]> {
         return None;
     }
     let selected_dir = s.home_selected().map(|p| opencode_servers::home::same_directory_key(&p.directory));
-    let scope = super::scoped();
+    let scope = super::scoped(s);
     let width = if scope { 280.0 } else { s.project_state.trigger_w.max(160.0) };
     let server = crate::servers::runtime::active(s);
     let failed = s.kernel.slots.get(&crate::projects::HOME_STATE).servers.iter().any(|v| v.key == *server && v.failed());
@@ -498,19 +502,16 @@ pub(crate) fn home_projects_popover(s: &App, p: &Pal) -> Option<[El; 2]> {
         let window_h = rune::memo::layout_with("window", |r| r[3]).unwrap_or(800.0);
         (None, scroll(viewport.max_h(0.6 * window_h - 12.0), super::servers::groups(s, p, true, row_w)), None)
     } else {
-        let mut all = nav_row(p, "hpm-all", &ic::FOLDER, t!("home.projects.all")).w_full().mb(4.0).on_press(|s: &mut App, tx: &mut Tx| {
+        let all = nav_row(p, "hpm-all", &ic::FOLDER, t!("home.projects.all"), selected_dir.is_none()).w_full().mb(4.0).on_press(|s: &mut App, tx: &mut Tx| {
             s.clear_home_project(tx);
             super::picked(s, tx);
         });
-        if selected_dir.is_none() {
-            all = all.fill(p.layer3);
-        }
         let mut list = col().key("home-projects-options").w_full().gap(4.0);
         for proj in s.used_projects() {
             let active = selected_dir.as_deref() == Some(opencode_servers::home::same_directory_key(&proj.directory).as_str());
             list = list.child(project_row_inner(s, p, server, proj, active, failed, row_w));
         }
-        let add = nav_row(p, "hpm-add", &ic::FOLDER_ADD_LEFT, t!("home.project.add")).w_full().mt(4.0);
+        let add = nav_row(p, "hpm-add", &ic::FOLDER_ADD_LEFT, t!("home.project.add"), false).w_full().mt(4.0);
         let add = if failed {
             add.opacity(0.6).disabled(true)
         } else {

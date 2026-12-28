@@ -3,51 +3,51 @@
     color-scheme: light;
 
     /* ── Background ── */
-    --v2-background-bg-base: var(--v2-grey-50);
-    --v2-background-bg-deep: var(--v2-grey-100);
-    --v2-background-bg-layer-01: var(--v2-grey-100);
-    --v2-background-bg-layer-02: var(--v2-grey-200);
-    --v2-background-bg-layer-03: var(--v2-grey-300);
-    --v2-background-bg-layer-04: var(--v2-grey-400);
-    --v2-background-bg-inverse: var(--v2-grey-1100);
-    --v2-background-bg-contrast: var(--v2-grey-1000);
-    --v2-background-bg-icon-button-contrast: var(--v2-background-bg-contrast);
-    --v2-background-bg-button-neutral: var(--v2-grey-50);
-    --v2-background-bg-accent: var(--v2-blue-600);
-    --v2-background-bg-code-path: var(--v2-cyan-100);
+    --v2-background-bg-base: #ffffffff;
+    --v2-background-bg-deep: #f2f8ffff;
+    --v2-background-bg-layer-01: #edf6ffff;
+    --v2-background-bg-layer-02: #eaf5ffff;
+    --v2-background-bg-layer-03: #c3e1ffff;
+    --v2-background-bg-layer-04: #e0efffff;
+    --v2-background-bg-inverse: #28282aff;
+    --v2-background-bg-contrast: #0066ffff;
+    --v2-background-bg-icon-button-contrast: #0066ffff;
+    --v2-background-bg-button-neutral: #ffffffff;
+    --v2-background-bg-accent: #0066ffff;
+    --v2-background-bg-code-path: #eaf5ffff;
 
     /* ── Text ── */
-    --v2-text-text-base: var(--v2-grey-1100);
-    --v2-text-text-muted: var(--v2-grey-700);
-    --v2-text-text-faint: var(--v2-grey-600);
-    --v2-text-text-inverse: var(--v2-grey-50);
-    --v2-text-text-contrast: var(--v2-grey-50);
-    --v2-text-text-accent: var(--v2-blue-600);
-    --v2-text-text-accent-hover: var(--v2-blue-700);
-    --v2-text-text-code-accent: var(--v2-blue-900);
-    --v2-text-text-code-path: var(--v2-blue-900);
+    --v2-text-text-base: #10192bff;
+    --v2-text-text-muted: #485d79ff;
+    --v2-text-text-faint: #586b83ff;
+    --v2-text-text-inverse: #ffffffff;
+    --v2-text-text-contrast: #ffffffff;
+    --v2-text-text-accent: #0058deff;
+    --v2-text-text-accent-hover: #0048c8ff;
+    --v2-text-text-code-accent: #0048c8ff;
+    --v2-text-text-code-path: #0048c8ff;
 
     /* ── Icon ── */
-    --v2-icon-icon-base: var(--v2-grey-800);
-    --v2-icon-icon-muted: var(--v2-grey-600);
-    --v2-icon-icon-faint: var(--v2-grey-500);
-    --v2-icon-icon-inverse: var(--v2-grey-50);
-    --v2-icon-icon-contrast: var(--v2-grey-100);
-    --v2-icon-icon-accent: var(--v2-blue-600);
-    --v2-icon-icon-accent-hover: var(--v2-blue-700);
+    --v2-icon-icon-base: #23344eff;
+    --v2-icon-icon-muted: #485d79ff;
+    --v2-icon-icon-faint: #586b83ff;
+    --v2-icon-icon-inverse: #ffffffff;
+    --v2-icon-icon-contrast: #ffffffff;
+    --v2-icon-icon-accent: #0058deff;
+    --v2-icon-icon-accent-hover: #0048c8ff;
 
     /* ── Border ── */
-    --v2-border-border-muted: var(--v2-alpha-dark-8);
-    --v2-border-border-base: var(--v2-alpha-dark-10);
-    --v2-border-border-strong: var(--v2-alpha-dark-20);
-    --v2-border-border-inverse: var(--v2-grey-1000);
-    --v2-border-border-focus: var(--v2-blue-500);
+    --v2-border-border-muted: #dee9f7ff;
+    --v2-border-border-base: #cfe0f2ff;
+    --v2-border-border-strong: #86a8d9ff;
+    --v2-border-border-inverse: #10192bff;
+    --v2-border-border-focus: #0066ffff;
 
     /* ── Overlay ── */
-    --v2-overlay-simple-overlay-hover: var(--v2-alpha-dark-4);
-    --v2-overlay-simple-overlay-pressed: var(--v2-alpha-dark-8);
-    --v2-overlay-simple-overlay-contrast-hover: var(--v2-alpha-light-12);
-    --v2-overlay-simple-overlay-contrast-pressed: var(--v2-alpha-light-24);
+    --v2-overlay-simple-overlay-hover: #0066ff0d;
+    --v2-overlay-simple-overlay-pressed: #0066ff1a;
+    --v2-overlay-simple-overlay-contrast-hover: #0052f5ff;
+    --v2-overlay-simple-overlay-contrast-pressed: #003bcfff;
     --v2-overlay-simple-overlay-scrim: var(--v2-alpha-dark-40);
     --v2-overlay-gradient-depth-overlay-depth-top: var(--v2-alpha-light-100);
     --v2-overlay-gradient-depth-overlay-depth-bot: var(--v2-alpha-light-0);
@@ -56,23 +56,23 @@
     --v2-overlay-simple-tab-scrim: #fafafa00;
 
     /* ── State ── */
-    --v2-state-bg-success: var(--v2-green-100);
-    --v2-state-fg-success: var(--v2-green-800);
-    --v2-state-border-success: var(--v2-green-300);
-    --v2-state-bg-warning: var(--v2-yellow-100);
-    --v2-state-fg-warning: var(--v2-yellow-800);
-    --v2-state-border-warning: var(--v2-yellow-300);
-    --v2-state-bg-danger: var(--v2-red-100);
-    --v2-state-fg-danger: var(--v2-red-800);
-    --v2-state-border-danger: var(--v2-red-300);
-    --v2-state-bg-info: var(--v2-blue-200);
-    --v2-state-fg-info: var(--v2-blue-800);
-    --v2-state-border-info: var(--v2-blue-300);
+    --v2-state-bg-success: #d4f8e4ff;
+    --v2-state-fg-success: #006c36ff;
+    --v2-state-border-success: #94ceb0ff;
+    --v2-state-bg-warning: #ffebccff;
+    --v2-state-fg-warning: #984400ff;
+    --v2-state-border-warning: #e0b98fff;
+    --v2-state-bg-danger: #ffe0e3ff;
+    --v2-state-fg-danger: #be1d30ff;
+    --v2-state-border-danger: #eca6adff;
+    --v2-state-bg-info: #d8eaffff;
+    --v2-state-fg-info: #004fbdff;
+    --v2-state-border-info: #97bcebff;
 
     --v2-agent-plan-solid: var(--v2-pink-800);
     --v2-agent-plan-border: rgba(200, 61, 139, 0.2);
     --v2-agent-plan-background: rgba(253, 236, 243, 0.1);
-    --v2-agent-build-solid: var(--v2-blue-800);
+    --v2-agent-build-solid: #0048c8ff;
     --v2-agent-build-border: rgba(44, 71, 200, 0.1);
     --v2-agent-build-background: rgba(236, 241, 254, 0.1);
     --v2-agent-explore-solid: var(--v2-yellow-900);
@@ -131,9 +131,9 @@
       inset 0px 2px 2px 0px var(--v2-alpha-dark-10);
 
     /* ── Illustration ── */
-    --v2-illustration-illustration-layer-01: var(--v2-grey-300);
-    --v2-illustration-illustration-layer-02: var(--v2-grey-400);
-    --v2-illustration-illustration-layer-03: var(--v2-grey-500);
+    --v2-illustration-illustration-layer-01: #edf6ffff;
+    --v2-illustration-illustration-layer-02: #c3e1ffff;
+    --v2-illustration-illustration-layer-03: #86a8d9ff;
 
     --font-family-text: var(--font-family-sans);
     --v2-font-family-sans: var(--font-family-sans);
@@ -266,47 +266,47 @@
   [data-color-scheme="light"] {
     color-scheme: light;
 
-    --v2-background-bg-base: var(--v2-grey-50);
-    --v2-background-bg-deep: var(--v2-grey-100);
-    --v2-background-bg-layer-01: var(--v2-grey-100);
-    --v2-background-bg-layer-02: var(--v2-grey-200);
-    --v2-background-bg-layer-03: var(--v2-grey-300);
-    --v2-background-bg-layer-04: var(--v2-grey-400);
-    --v2-background-bg-inverse: var(--v2-grey-1100);
-    --v2-background-bg-contrast: var(--v2-grey-1000);
-    --v2-background-bg-icon-button-contrast: var(--v2-background-bg-contrast);
-    --v2-background-bg-button-neutral: var(--v2-grey-50);
-    --v2-background-bg-accent: var(--v2-blue-600);
-    --v2-background-bg-code-path: var(--v2-cyan-100);
+    --v2-background-bg-base: #ffffffff;
+    --v2-background-bg-deep: #f2f8ffff;
+    --v2-background-bg-layer-01: #edf6ffff;
+    --v2-background-bg-layer-02: #eaf5ffff;
+    --v2-background-bg-layer-03: #c3e1ffff;
+    --v2-background-bg-layer-04: #e0efffff;
+    --v2-background-bg-inverse: #28282aff;
+    --v2-background-bg-contrast: #0066ffff;
+    --v2-background-bg-icon-button-contrast: #0066ffff;
+    --v2-background-bg-button-neutral: #ffffffff;
+    --v2-background-bg-accent: #0066ffff;
+    --v2-background-bg-code-path: #eaf5ffff;
 
-    --v2-text-text-base: var(--v2-grey-1100);
-    --v2-text-text-muted: var(--v2-grey-700);
-    --v2-text-text-faint: var(--v2-grey-600);
-    --v2-text-text-inverse: var(--v2-grey-50);
-    --v2-text-text-contrast: var(--v2-grey-50);
-    --v2-text-text-accent: var(--v2-blue-600);
-    --v2-text-text-accent-hover: var(--v2-blue-700);
-    --v2-text-text-code-accent: var(--v2-blue-900);
-    --v2-text-text-code-path: var(--v2-blue-900);
+    --v2-text-text-base: #10192bff;
+    --v2-text-text-muted: #485d79ff;
+    --v2-text-text-faint: #586b83ff;
+    --v2-text-text-inverse: #ffffffff;
+    --v2-text-text-contrast: #ffffffff;
+    --v2-text-text-accent: #0058deff;
+    --v2-text-text-accent-hover: #0048c8ff;
+    --v2-text-text-code-accent: #0048c8ff;
+    --v2-text-text-code-path: #0048c8ff;
 
-    --v2-icon-icon-base: var(--v2-grey-800);
-    --v2-icon-icon-muted: var(--v2-grey-600);
-    --v2-icon-icon-faint: var(--v2-grey-500);
-    --v2-icon-icon-inverse: var(--v2-grey-50);
-    --v2-icon-icon-contrast: var(--v2-grey-100);
-    --v2-icon-icon-accent: var(--v2-blue-600);
-    --v2-icon-icon-accent-hover: var(--v2-blue-700);
+    --v2-icon-icon-base: #23344eff;
+    --v2-icon-icon-muted: #485d79ff;
+    --v2-icon-icon-faint: #586b83ff;
+    --v2-icon-icon-inverse: #ffffffff;
+    --v2-icon-icon-contrast: #ffffffff;
+    --v2-icon-icon-accent: #0058deff;
+    --v2-icon-icon-accent-hover: #0048c8ff;
 
-    --v2-border-border-muted: var(--v2-alpha-dark-8);
-    --v2-border-border-base: var(--v2-alpha-dark-10);
-    --v2-border-border-strong: var(--v2-alpha-dark-20);
-    --v2-border-border-inverse: var(--v2-grey-1000);
-    --v2-border-border-focus: var(--v2-blue-500);
+    --v2-border-border-muted: #dee9f7ff;
+    --v2-border-border-base: #cfe0f2ff;
+    --v2-border-border-strong: #86a8d9ff;
+    --v2-border-border-inverse: #10192bff;
+    --v2-border-border-focus: #0066ffff;
 
-    --v2-overlay-simple-overlay-hover: var(--v2-alpha-dark-4);
-    --v2-overlay-simple-overlay-pressed: var(--v2-alpha-dark-8);
-    --v2-overlay-simple-overlay-contrast-hover: var(--v2-alpha-light-12);
-    --v2-overlay-simple-overlay-contrast-pressed: var(--v2-alpha-light-24);
+    --v2-overlay-simple-overlay-hover: #0066ff0d;
+    --v2-overlay-simple-overlay-pressed: #0066ff1a;
+    --v2-overlay-simple-overlay-contrast-hover: #0052f5ff;
+    --v2-overlay-simple-overlay-contrast-pressed: #003bcfff;
     --v2-overlay-simple-overlay-scrim: var(--v2-alpha-dark-40);
     --v2-overlay-gradient-depth-overlay-depth-top: var(--v2-alpha-light-100);
     --v2-overlay-gradient-depth-overlay-depth-bot: var(--v2-alpha-light-0);
@@ -314,23 +314,23 @@
     --v2-overlay-simple-tab-hover-scrim: #eeeeee00;
     --v2-overlay-simple-tab-scrim: #fafafa00;
 
-    --v2-state-bg-success: var(--v2-green-100);
-    --v2-state-fg-success: var(--v2-green-800);
-    --v2-state-border-success: var(--v2-green-300);
-    --v2-state-bg-warning: var(--v2-yellow-100);
-    --v2-state-fg-warning: var(--v2-yellow-800);
-    --v2-state-border-warning: var(--v2-yellow-300);
-    --v2-state-bg-danger: var(--v2-red-100);
-    --v2-state-fg-danger: var(--v2-red-800);
-    --v2-state-border-danger: var(--v2-red-300);
-    --v2-state-bg-info: var(--v2-blue-200);
-    --v2-state-fg-info: var(--v2-blue-800);
-    --v2-state-border-info: var(--v2-blue-300);
+    --v2-state-bg-success: #d4f8e4ff;
+    --v2-state-fg-success: #006c36ff;
+    --v2-state-border-success: #94ceb0ff;
+    --v2-state-bg-warning: #ffebccff;
+    --v2-state-fg-warning: #984400ff;
+    --v2-state-border-warning: #e0b98fff;
+    --v2-state-bg-danger: #ffe0e3ff;
+    --v2-state-fg-danger: #be1d30ff;
+    --v2-state-border-danger: #eca6adff;
+    --v2-state-bg-info: #d8eaffff;
+    --v2-state-fg-info: #004fbdff;
+    --v2-state-border-info: #97bcebff;
 
     --v2-agent-plan-solid: var(--v2-pink-800);
     --v2-agent-plan-border: rgba(200, 61, 139, 0.2);
     --v2-agent-plan-background: rgba(253, 236, 243, 0.1);
-    --v2-agent-build-solid: var(--v2-blue-800);
+    --v2-agent-build-solid: #0048c8ff;
     --v2-agent-build-border: rgba(44, 71, 200, 0.1);
     --v2-agent-build-background: rgba(236, 241, 254, 0.1);
     --v2-agent-explore-solid: var(--v2-yellow-900);
@@ -366,9 +366,9 @@
       inset 0px 0px 0px 0.5px var(--v2-alpha-dark-20), inset 0px 1px 1px 0px var(--v2-alpha-dark-10),
       inset 0px 2px 2px 0px var(--v2-alpha-dark-10);
 
-    --v2-illustration-illustration-layer-01: var(--v2-grey-300);
-    --v2-illustration-illustration-layer-02: var(--v2-grey-400);
-    --v2-illustration-illustration-layer-03: var(--v2-grey-500);
+    --v2-illustration-illustration-layer-01: #edf6ffff;
+    --v2-illustration-illustration-layer-02: #c3e1ffff;
+    --v2-illustration-illustration-layer-03: #86a8d9ff;
 
     --v2-avatar-fg: #ffffffff;
     --v2-avatar-bg-orange: #ee7330ff;
@@ -395,47 +395,47 @@
   [data-color-scheme="dark"] {
     color-scheme: dark;
 
-    --v2-background-bg-base: var(--v2-grey-1100);
-    --v2-background-bg-deep: var(--v2-grey-1200);
-    --v2-background-bg-layer-01: var(--v2-grey-1000);
-    --v2-background-bg-layer-02: var(--v2-grey-900);
-    --v2-background-bg-layer-03: var(--v2-grey-800);
-    --v2-background-bg-layer-04: var(--v2-grey-700);
-    --v2-background-bg-inverse: var(--v2-grey-50);
-    --v2-background-bg-contrast: var(--v2-grey-700);
-    --v2-background-bg-icon-button-contrast: var(--v2-grey-400);
-    --v2-background-bg-button-neutral: var(--v2-alpha-light-6);
-    --v2-background-bg-accent: var(--v2-blue-600);
-    --v2-background-bg-code-path: var(--v2-cyan-1200);
+    --v2-background-bg-base: #171a21ff;
+    --v2-background-bg-deep: #091019ff;
+    --v2-background-bg-layer-01: #202c3bff;
+    --v2-background-bg-layer-02: #102942ff;
+    --v2-background-bg-layer-03: #0b3a69ff;
+    --v2-background-bg-layer-04: #0a111cff;
+    --v2-background-bg-inverse: #e4eefcff;
+    --v2-background-bg-contrast: #2997ffff;
+    --v2-background-bg-icon-button-contrast: #2997ffff;
+    --v2-background-bg-button-neutral: #242935ff;
+    --v2-background-bg-accent: #2997ffff;
+    --v2-background-bg-code-path: #102942ff;
 
-    --v2-text-text-base: var(--v2-grey-100);
-    --v2-text-text-muted: var(--v2-grey-500);
-    --v2-text-text-faint: var(--v2-grey-600);
-    --v2-text-text-inverse: var(--v2-grey-1100);
-    --v2-text-text-contrast: var(--v2-grey-50);
-    --v2-text-text-accent: var(--v2-blue-400);
-    --v2-text-text-accent-hover: var(--v2-blue-300);
-    --v2-text-text-code-accent: var(--v2-blue-400);
-    --v2-text-text-code-path: var(--v2-blue-300);
+    --v2-text-text-base: #f5f8ffff;
+    --v2-text-text-muted: #b9c5d9ff;
+    --v2-text-text-faint: #a2afc5ff;
+    --v2-text-text-inverse: #10192bff;
+    --v2-text-text-contrast: #00142bff;
+    --v2-text-text-accent: #55b7ffff;
+    --v2-text-text-accent-hover: #86d0ffff;
+    --v2-text-text-code-accent: #86d0ffff;
+    --v2-text-text-code-path: #86d0ffff;
 
-    --v2-icon-icon-base: var(--v2-grey-400);
-    --v2-icon-icon-muted: var(--v2-grey-600);
-    --v2-icon-icon-faint: var(--v2-grey-700);
-    --v2-icon-icon-inverse: var(--v2-grey-1100);
-    --v2-icon-icon-contrast: var(--v2-grey-100);
-    --v2-icon-icon-accent: var(--v2-blue-400);
-    --v2-icon-icon-accent-hover: var(--v2-blue-300);
+    --v2-icon-icon-base: #dde6f5ff;
+    --v2-icon-icon-muted: #b9c5d9ff;
+    --v2-icon-icon-faint: #a2afc5ff;
+    --v2-icon-icon-inverse: #00142bff;
+    --v2-icon-icon-contrast: #00142bff;
+    --v2-icon-icon-accent: #55b7ffff;
+    --v2-icon-icon-accent-hover: #86d0ffff;
 
-    --v2-border-border-muted: var(--v2-alpha-light-8);
-    --v2-border-border-base: var(--v2-alpha-light-10);
-    --v2-border-border-strong: var(--v2-alpha-light-20);
-    --v2-border-border-inverse: var(--v2-grey-100);
-    --v2-border-border-focus: var(--v2-blue-400);
+    --v2-border-border-muted: #2a3748ff;
+    --v2-border-border-base: #38475aff;
+    --v2-border-border-strong: #6083abff;
+    --v2-border-border-inverse: #f5f8ffff;
+    --v2-border-border-focus: #2997ffff;
 
-    --v2-overlay-simple-overlay-hover: var(--v2-alpha-light-6);
-    --v2-overlay-simple-overlay-pressed: var(--v2-alpha-light-10);
-    --v2-overlay-simple-overlay-contrast-hover: var(--v2-alpha-dark-24);
-    --v2-overlay-simple-overlay-contrast-pressed: var(--v2-alpha-dark-40);
+    --v2-overlay-simple-overlay-hover: #2997ff1a;
+    --v2-overlay-simple-overlay-pressed: #2997ff30;
+    --v2-overlay-simple-overlay-contrast-hover: #5ab2ffff;
+    --v2-overlay-simple-overlay-contrast-pressed: #1285f3ff;
     --v2-overlay-simple-overlay-scrim: var(--v2-alpha-dark-60);
     --v2-overlay-gradient-depth-overlay-depth-top: var(--v2-alpha-light-100);
     --v2-overlay-gradient-depth-overlay-depth-bot: var(--v2-alpha-light-0);
@@ -443,23 +443,23 @@
     --v2-overlay-simple-tab-hover-scrim: #3a3a3a00;
     --v2-overlay-simple-tab-scrim: #08080800;
 
-    --v2-state-bg-success: var(--v2-green-1200);
-    --v2-state-fg-success: var(--v2-green-500);
-    --v2-state-border-success: var(--v2-green-900);
-    --v2-state-bg-warning: var(--v2-yellow-1200);
-    --v2-state-fg-warning: var(--v2-yellow-500);
-    --v2-state-border-warning: var(--v2-yellow-900);
-    --v2-state-bg-danger: var(--v2-red-1200);
-    --v2-state-fg-danger: var(--v2-red-500);
-    --v2-state-border-danger: var(--v2-red-900);
-    --v2-state-bg-info: var(--v2-blue-1200);
-    --v2-state-fg-info: var(--v2-blue-500);
-    --v2-state-border-info: var(--v2-blue-900);
+    --v2-state-bg-success: #0a4028ff;
+    --v2-state-fg-success: #65f6a4ff;
+    --v2-state-border-success: #25774dff;
+    --v2-state-bg-warning: #512d09ff;
+    --v2-state-fg-warning: #ffc269ff;
+    --v2-state-border-warning: #855a26ff;
+    --v2-state-bg-danger: #511729ff;
+    --v2-state-fg-danger: #ff91a6ff;
+    --v2-state-border-danger: #853c4fff;
+    --v2-state-bg-info: #0d385fff;
+    --v2-state-fg-info: #84caffff;
+    --v2-state-border-info: #31648fff;
 
     --v2-agent-plan-solid: var(--v2-pink-400);
     --v2-agent-plan-border: rgba(247, 153, 198, 0.2);
     --v2-agent-plan-background: rgba(170, 53, 118, 0.05);
-    --v2-agent-build-solid: var(--v2-blue-300);
+    --v2-agent-build-solid: #86d0ffff;
     --v2-agent-build-border: rgba(162, 188, 255, 0.2);
     --v2-agent-build-background: rgba(38, 63, 169, 0.05);
     --v2-agent-explore-solid: var(--v2-yellow-300);
@@ -515,8 +515,8 @@
       inset 0px 0px 0px 0.5px var(--v2-alpha-light-16), inset 0px 0px 0px 0px var(--v2-alpha-light-0),
       inset 0px -0.5px 0px 0px var(--v2-alpha-light-10);
 
-    --v2-illustration-illustration-layer-01: var(--v2-grey-900);
-    --v2-illustration-illustration-layer-02: var(--v2-grey-800);
-    --v2-illustration-illustration-layer-03: var(--v2-grey-700);
+    --v2-illustration-illustration-layer-01: #202c3bff;
+    --v2-illustration-illustration-layer-02: #0b3a69ff;
+    --v2-illustration-illustration-layer-03: #6083abff;
   }
 }

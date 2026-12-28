@@ -86,18 +86,15 @@ impl Tier {
     }
 }
 
-/// Whether the project picker sits in the search field, not in a column or a bar of its own
-/// (`route.tsx` `scoped`): a window between `md` and `lg`. For code outside the page's own
-/// build, from the window's width as last laid out.
-pub(super) fn scoped() -> bool {
-    rune::memo::layout_with("zoom", |r| r[2]).is_some_and(|w| Tier::of(w) == Tier::Medium)
+pub(super) fn scoped(s: &App) -> bool {
+    s.sidebar_shown_w() > 0.0 || rune::memo::layout_with("zoom", |r| r[2]).is_some_and(|w| Tier::of(w) == Tier::Medium)
 }
 
 /// A pick from the picker in the search field (`route.tsx` `onPick`): the search closes, as a
 /// pick from the projects column does by pressing outside it. An inline search filters the list
 /// in place, so its query carries over to the new project.
 pub(super) fn picked(s: &mut App, tx: &mut Tx) {
-    if scoped() && !s.settings.home_search() && !s.search.text.is_empty() {
+    if scoped(s) && !s.settings.home_search() && !s.search.text.is_empty() {
         s.clear_home_search(false, tx);
     }
 }
@@ -157,7 +154,7 @@ pub(crate) fn connection_required(s: &App) -> bool {
 }
 
 fn home_heading() -> El {
-    let label = t!("home.title");
+    let label = t!("home.projects.all");
     el().key("home-heading")
         .absolute(0.0, 0.0)
         .w(1.0)
@@ -192,8 +189,8 @@ pub(crate) fn home(s: &App, p: &Pal, [panel_w, panel_h]: [f32; 2], window: [f32;
     let tier = Tier::of(window_w);
     // `px-3 lg:px-6`.
     let pad = if tier == Tier::Wide { 24.0 } else { 12.0 };
-    // `scoped`: between md and lg the picker moves into the search field.
-    let scope = tier == Tier::Medium;
+    let sidebar = s.sidebar_shown_w() > 0.0;
+    let scope = sidebar || tier == Tier::Medium;
     let grid_max = if scope { SCOPED_MAX } else { GRID_MAX };
     let grid_w = panel.min(grid_max) - 2.0 * pad;
     let column_w = if tier == Tier::Wide && !scope { (grid_w - PROJECTS_W - GRID_GAP).min(SESSIONS_MAX) } else { grid_w };
@@ -228,7 +225,7 @@ pub(crate) fn home(s: &App, p: &Pal, [panel_w, panel_h]: [f32; 2], window: [f32;
         .focusable(true)
         .tab_index(-1)
         .role("region")
-        .label_static(t!("home.title"))
+        .label_static(t!("home.projects.all"))
         .no_focus_ring()
         .scroll_margin(16.0)
         .on_wheel(|s: &mut App, _, tx: &mut Tx| {
@@ -252,7 +249,7 @@ pub(crate) fn home(s: &App, p: &Pal, [panel_w, panel_h]: [f32; 2], window: [f32;
     }
     // The scroller takes what the dropdown and the foot leave; the provider tip floats over its foot (#64885).
     page = page.child(col().key("home-body").w_full().grow(1.0).shrink().min_h(0.0).child(scroller).children(tip::tip(s, p)));
-    if tier == Tier::Medium {
+    if tier == Tier::Medium && !sidebar {
         // `hidden shrink-0 px-3 py-2 md:block lg:hidden`: a row, Settings and Help at its ends.
         page = page.child(projects::utility(p, false).key("home-utility-foot").px(12.0).py(8.0));
     }
@@ -280,7 +277,7 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
     // `sticky top-0 bg-base pb-1 pt-6 md:pb-3 md:pt-12`.
     let mut header = col().key("home-sessions-header").w_full().pt(tier.pick(24.0, 48.0)).pb(tier.pick(4.0, 12.0)).fill(p.bg_base).sticky_top(0.0);
     let home_main = crate::plugin_host::home_main_slots(s, p);
-    let show_new_btn = !groups.is_empty() && can_create;
+    let show_new_btn = s.sidebar_shown_w() == 0.0 && !groups.is_empty() && can_create;
     header = header.child(search::field(s, p, selected, width, window_h, tier == Tier::Narrow, scoped));
     if show_new_btn && home_main.is_empty() {
         // `absolute right-0 top-[108px] z-20`: on the first group's line, staying while the list
@@ -425,7 +422,7 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
         list
     };
     let column = col().key("home-column").grow(1.0).shrink().min_w(0.0);
-    let column = if tier == Tier::Wide { column.max_w(SESSIONS_MAX) } else { column };
+    let column = if tier == Tier::Wide && !scoped { column.max_w(SESSIONS_MAX) } else { column };
     column
         .child(header)
         .children((!home_main.is_empty()).then(|| col().key("plugin-home-main").w_full().pb(12.0).gap(8.0).children(home_main)))

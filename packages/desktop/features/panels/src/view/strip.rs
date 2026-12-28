@@ -156,8 +156,14 @@ fn prepare_tab_bar(
     // staying at its end, and each edge feathers by as much as is scrolled past it, up to 24
     // (`tab-strip-scroll.ts`).
     let keys = pane_keys(pane);
-    let controls = pane == SessionPane::Bottom || reserve_toggle;
-    let room = pane_w - 24.0 - if controls { 36.0 } else { 0.0 } - 36.0;
+    let controls = if pane == SessionPane::Bottom {
+        36.0
+    } else if reserve_toggle {
+        36.0 + super::PREVIEW_BUTTON_SPAN
+    } else {
+        0.0
+    };
+    let room = pane_w - 24.0 - controls - 36.0;
     let new_natural = new_tab_natural();
     let active_of =
         |e: &ResolvedEntry| shown_new_id.is_none() && pane_active == Some(e.key.as_str());
@@ -292,7 +298,7 @@ fn side_toggle_slot_face(in_strip: bool) -> El {
     // Reserves space at the end of the top tab bar for the persistent floating `side-toggle` button (`size-7`).
     // While open, this slot owns the button's Tab stop right after `+` (`opencode#65213`, `UP-131`)
     // while `side-toggle` paints unclipped above it and draws its `focus_ring_for` keyboard ring.
-    let slot = el().key("side-toggle-slot").size(28.0, 28.0);
+    let slot = el().key("side-toggle-slot").ml(super::PREVIEW_BUTTON_SPAN).size(28.0, 28.0);
     if in_strip {
         slot.role("button")
             .label_static(opencode_i18n::t!("command.review.toggle"))
@@ -489,6 +495,13 @@ fn tab_bar_inner(host: &dyn PanelsHost, ops: &dyn TabBarOps, p: &Pal, args: TabB
     let viewport = ops.wire_viewport(viewport, wheel_at, slot, scroll_key).child(list);
     // Leaving the strip releases any mouse-close tab width hold (`tab-strip-widths.ts:74`).
     let strip = ops.wire_strip(tab_strip_base(prep.keys), pane);
+    let strip = if pane == SessionPane::Side && total_tabs == 0 {
+        strip.child(text(opencode_i18n::t!("navigation.layout.preview"))
+            .role("heading").level(2).font(rune::TextStyle::new(16.0, 620.0).lh(22.0))
+            .color(p.text).ml(6.0).shrink().truncate())
+    } else {
+        strip
+    };
     let add_btn = ops.wire_add(add_tab_button_face(p, prep.keys, prep.menu_open), pane);
     let trailing = if pane == SessionPane::Bottom {
         Some(ops.wire_trailing(bottom_hide_button_face(p), true))

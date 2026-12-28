@@ -9,7 +9,7 @@ use opencode_kit::model::{AutomationAction, AutomationInfo, AutomationOutcome, A
 use opencode_ui::palette::Pal;
 use opencode_ui::virtual_key::with_prefixed_key;
 use opencode_ui::widgets::BODY;
-use rune::{Color, Direction, El, Spring, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Direction, El, Spring, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 use session_view::focus::FocusExt as _;
 
@@ -231,12 +231,12 @@ fn row_memo_version(env: &DefaultHasher, entry: &Entry, running: bool, selected:
 fn list_row(p: &Pal, entry: &Entry, running: bool, selected: bool, ops: &dyn ListOps) -> El {
     let info = &entry.row;
     let dot = row_dot(info);
-    let icon_color = if selected { p.icon } else { p.icon_muted };
-    let ring = if selected { p.layer3 } else { p.bg_base };
+    let icon_color = p.row_ink(selected, p.icon_muted);
+    let ring = if selected { p.row_active } else { p.bg_base };
     let mut glyph_box = row().size(16.0, 16.0).center().child(if running {
         rune_kit::Loader::new().size(14.0).build(&opencode_ui::palette::kit(p))
     } else {
-        icon(action_icon(&info.action), 16.0).color(icon_color).group_color(p.icon)
+        icon(action_icon(&info.action), 16.0).color(icon_color).group_color(p.row_ink(selected, p.icon))
     });
     if !running
         && let Some((danger, tip)) = dot
@@ -251,14 +251,14 @@ fn list_row(p: &Pal, entry: &Entry, running: bool, selected: bool, ops: &dyn Lis
                 .help(tip),
         );
     }
-    let name_ink = if selected { p.text } else { p.muted };
+    let name_ink = p.row_ink(selected, p.muted);
     let sub_ink = if selected { p.muted } else { p.faint };
     let lines = col()
         .grow(1.0)
         .shrink()
         .min_w(0.0)
         .gap(4.0)
-        .child(text(&entry.name).font(ROW_TITLE).color(name_ink).group_color(p.text).w_full().truncate().dir(Direction::Auto))
+        .child(text(&entry.name).font(ROW_TITLE).color(name_ink).group_color(p.row_ink(selected, p.text)).w_full().truncate().dir(Direction::Auto))
         .child(text(&entry.trigger).font(ROW_SUB).color(sub_ink).w_full().truncate().dir(Direction::Auto));
 
     let label = if running {
@@ -282,7 +282,7 @@ fn list_row(p: &Pal, entry: &Entry, running: bool, selected: bool, ops: &dyn Lis
         .items_start()
         .focus_inset(p)
         .hover_group()
-        .fill(if selected { p.layer3 } else { Color::TRANSPARENT })
-        .hover(if selected { Color::TRANSPARENT } else { p.layer1 });
+        .fill(p.row_fill(selected))
+        .hover(p.row_hover(selected));
     ops.wire_row(item, entry.key.clone(), selected).child(glyph_box).child(lines)
 }

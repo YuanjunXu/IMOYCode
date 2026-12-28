@@ -14,9 +14,9 @@ use crate::line_comments::{LineCommentsHost, Spot, line_comment_config, line_com
 use crate::quote::comment::{self as field, FieldEvent, FieldKey};
 
 #[cfg(not(target_arch = "wasm32"))]
-use super::{V1_LABEL, V2_TEXT, grip, hex, v1_face};
+use super::{V1_LABEL, V2_TEXT, grip, v1_face};
 #[cfg(target_arch = "wasm32")]
-use super::{V1_LABEL, V2_TEXT, grip_with, hex, v1_face};
+use super::{V1_LABEL, V2_TEXT, grip_with, v1_face};
 
 /// The v2 field's height: four 16 pt lines (`rows={4}`, `packages/ui/src/data-display/line-comment/line-comment.tsx:311`).
 const V2_FIELD_H: f32 = 4.0 * 16.0;
@@ -345,7 +345,7 @@ fn v1_action_shell(p: &Pal, border: Color, key: &str, label: &str, primary: bool
     }
 }
 
-/// The inline `LineCommentEditor`: a bordered field on `surface-base`, ringed in the focus blue
+/// The inline `LineCommentEditor`: a bordered field on `surface-base`, ringed in the focus colour
 /// while it has the keyboard, over "Commenting on line N", Cancel and the submit.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn editor_v1<H: LineCommentsHost + 'static>(
@@ -384,9 +384,7 @@ fn editor_v1_inner(
     let EditorInput { spot, draft, submit, editing } = input;
     let (face, ring) = v1_face(p);
     let focused = draft.text.focused;
-    // `--surface-base` under a 1 px `--v2-border-border-base`.
-    let field_bg = if p.dark { hex("#1c1c1c") } else { hex("#f8f8f8") };
-    let border = if p.dark { Color::WHITE.alpha(0.1) } else { Color::BLACK.alpha(0.1) };
+    let border = p.border;
     let height = draft.height.unwrap_or(V1_FIELD_H);
     // Scrollable textarea inside `field-box` (`packages/session-ui/src/components/line-comment.tsx:287`,
     // `line-comment-styles.ts:154-166`): clips and scrolls within the resizable box above the actions row.
@@ -399,7 +397,7 @@ fn editor_v1_inner(
         .h(height)
         .padding(8.0)
         .radius(6.0)
-        .fill(field_bg)
+        .fill(p.bg_base)
         // Focused, the border turns `focus::color(p)` with a forced-color-aware outer focus ring.
         .box_shadow(rune::Shadow { spread: 1.0, color: if focused { focus::color(p) } else { border }, inset: true, ..rune::Shadow::default() })
         .child(scroll)

@@ -390,7 +390,7 @@ fn popover_portals_inner(
                 .hover_group_focus()
                 .child(
                     icon(&ic::CLOSE, 14.0)
-                        .color(p.icon_faint)
+                        .color(p.icon_muted)
                         .group_color(p.icon),
                 ),
         )
@@ -439,7 +439,7 @@ fn popover_portals_inner(
                     .center_y()
                     .justify_between()
                     .radius(4.0)
-                    .fill(if active { p.hover } else { Color::TRANSPARENT }),
+                    .fill(p.row_fill(active)),
                 Arc::clone(theme),
             )
             .child(
@@ -475,7 +475,7 @@ fn popover_portals_inner(
         .shrink()
         .min_h(0.0)
         .clip_rounded(8.0)
-        .child(search_row)
+        .child(opencode_ui::widgets::search_field(p, query, search_row))
         .child(rule(0.5, p.border))
         .child(body);
 

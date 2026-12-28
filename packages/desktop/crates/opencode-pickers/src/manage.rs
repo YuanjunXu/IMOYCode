@@ -369,7 +369,7 @@ fn layer_inner(s: &dyn layer_ops::LayerOps, p: &Pal) -> Vec<El> {
     let searching = !m.search.text.trim().is_empty();
 
     let field = s.wire_search(ui::search_field_face(p, &m.search));
-    let search_el = ui::search_row(p, field);
+    let search_el = ui::search_row(p, &m.search, field);
     let window = ui::viewport_window(&sections, &m.collapsed, searching);
 
     let mut body = col()

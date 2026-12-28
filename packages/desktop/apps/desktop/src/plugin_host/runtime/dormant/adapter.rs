@@ -65,12 +65,7 @@ pub(super) fn shows_launchers(app: &App, session: &str) -> bool {
     let side_state = app.kernel.slots.get(&crate::panels::SIDE);
     let session = App::panel_root(app, session);
     let st = side_state.sessions.get(session);
-    let side_open = if app.settings.shared_side_panel {
-        side_state.shared_open.unwrap_or(false)
-    } else {
-        st.is_some_and(|st| st.visibility.open())
-    };
-    if !side_open { return false; }
+    if !side_state.preview_open(session, app.settings.shared_side_panel) { return false; }
     let has_side_tab = st.is_some_and(|st| {
         st.tab_state.tabs.all.iter().any(|k| {
             st.tab_state.tabs.panes.get(k).copied().unwrap_or(crate::panels::SessionPane::Side)

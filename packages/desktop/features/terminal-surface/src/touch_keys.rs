@@ -482,11 +482,11 @@ fn ctrl_pill_shell(p: &Pal, latch: CtrlLatch) -> El {
         }
         CtrlLatch::Locked => (
             opencode_i18n::t!("rune.a11y.ctrlLocked"),
-            p.accent,
+            p.bg_accent,
             1.0,
-            if p.forced { p.text } else { p.accent },
-            p.accent_hover,
-            p.accent_hover,
+            if p.forced { p.text } else { p.bg_accent },
+            p.v2.contrast_hover,
+            p.v2.contrast_pressed,
             p.on_fill,
         ),
     };

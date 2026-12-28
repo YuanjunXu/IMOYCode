@@ -6,7 +6,7 @@ use rune::{Color, El, Icon, KeyEvent, TextEdit, TextStyle, Tx, col, el, icon, ro
 use rune_kit::diff::FileStatus;
 use rune_theme_opencode::icons as ic;
 use rune_theme_opencode::tree_icons::TreeIcon;
-use crate::palette::{Pal, kit};
+use crate::palette::Pal;
 use crate::style::UI;
 
 /// The header and toolbar height, and where their content starts past the toggle
@@ -137,7 +137,7 @@ fn filter_clear_shell(p: &Pal) -> El {
         .child(icon(&ic::CLOSE, 16.0).color(p.icon_muted))
 }
 
-fn filter_field_frame(p: &Pal, hovered_key: &str, focused: bool, input: El, clear: Option<El>) -> El {
+fn filter_field_frame(p: &Pal, hovered_key: &str, edit: &TextEdit, input: El, clear: Option<El>) -> El {
     let field = rune_kit::headless::TextField::textbox_container(row())
         .key(hovered_key.to_owned())
         .w_full()
@@ -148,19 +148,14 @@ fn filter_field_frame(p: &Pal, hovered_key: &str, focused: bool, input: El, clea
         .gap(6.0)
         .center_y()
         .radius(6.0)
-        .fill(if focused { p.hover } else { Color::TRANSPARENT })
-        .hover(p.hover)
-        .border(1.0, if focused { kit(p).c.border_focus } else { Color::TRANSPARENT })
         .motion(rune::Spring::NONE)
         .child(icon(&SEARCH, 14.0).color(p.icon_muted))
         .child(input)
         .children(clear);
-    col().w_full().px(8.0).pb(4.0).child(field)
+    col().w_full().px(8.0).pb(4.0).child(crate::widgets::search_field(p, edit, field))
 }
 
-/// The sidebar's filter (`TextInput` on the invisible surface): 28 px, no fill until hovered or
-/// focused, then the hover overlay and, focused, a 1 px focus ring. It marks misspelled words
-/// as Desktop's `TextInput` does, when `spellcheck` (Settings › General › Spellcheck).
+/// 文件和审查面板共用的筛选框。
 #[allow(clippy::too_many_arguments)]
 pub fn filter_field<S: 'static>(
     p: &Pal,
@@ -179,7 +174,7 @@ pub fn filter_field<S: 'static>(
         .on_submit(on_submit)
         .on_input_key(on_key);
     let clear_btn = (!edit.text.is_empty()).then(|| filter_clear_shell(p).on_press(clear));
-    filter_field_frame(p, hovered_key, edit.focused, input, clear_btn)
+    filter_field_frame(p, hovered_key, edit, input, clear_btn)
 }
 
 /// Files' workspace tree (`@pierre/trees` as Desktop styles it): 12 at 500.
@@ -187,11 +182,11 @@ pub const PIERRE: TextStyle = TextStyle::new(12.0, 500.0).lh(16.0);
 
 /// A tree row (`file-tree-v2-row`) with its name in `font`: a folder shows only its chevron,
 /// 1 px low, a file its `@pierre/trees` icon, in its type's colour on the selected row; the
-/// selected row takes the pressed overlay and the base text colour.
+/// selected row uses the sidebar highlight.
 pub fn tree_row_in(p: &Pal, name: &str, depth: u32, expanded: Option<bool>, file_glyph: Option<TreeIcon>, selected: bool, font: TextStyle) -> El {
     let lead = match (expanded, file_glyph) {
         (Some(open), _) => icon(if open { &CHEVRON_DOWN } else { &CHEVRON_RIGHT }, 16.0)
-            .color(if selected { p.text } else { p.icon_muted })
+            .color(p.row_ink(selected, p.icon_muted))
             .offset(0.0, 1.0),
         (None, Some(t)) => icon(t.icon(), 16.0).color(if selected { t.color(p.dark) } else { p.icon_muted }),
         (None, None) => el().size(16.0, 16.0),
@@ -209,8 +204,8 @@ pub fn tree_row_in(p: &Pal, name: &str, depth: u32, expanded: Option<bool>, file
         .pr(8.0)
         .center_y()
         .radius(6.0)
-        .fill(if selected { p.pressed } else { Color::TRANSPARENT })
-        .hover(if selected { p.pressed } else { p.hover })
+        .fill(p.row_fill(selected))
+        .hover(p.row_hover(selected))
         .role("treeitem")
         .label(name.to_owned())
         .level(depth + 1)
@@ -220,7 +215,7 @@ pub fn tree_row_in(p: &Pal, name: &str, depth: u32, expanded: Option<bool>, file
                 .gap(6.0)
                 .center_y()
                 .child(lead)
-                .child(text(crate::one_line::one_line(name).into_owned()).font(font).color(if selected { p.text } else { p.muted })),
+                .child(text(crate::one_line::one_line(name).into_owned()).font(font).color(p.row_ink(selected, p.muted))),
         )
         .child(el().grow(1.0))
 }

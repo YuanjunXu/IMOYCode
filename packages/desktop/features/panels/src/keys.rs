@@ -455,6 +455,10 @@ pub fn panels_key(host: &mut dyn PanelsHost, ev: &KeyEvent, tx: &mut Tx) -> bool
     let on_session = host.active_session_id().is_some() && !host.settings_open();
     let region_visible = side_open(host) || bottom_open(host);
     if !on_session {
+        if host.draft_preview() && Bind::SideToggle.matches_tx(ev, tx) {
+            toggle_side_region(host, tx);
+            return true;
+        }
         return false;
     }
 

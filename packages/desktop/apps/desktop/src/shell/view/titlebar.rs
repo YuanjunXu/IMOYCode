@@ -22,13 +22,13 @@ const STRIP_BUCKET_PT: f32 = 8.0;
 const LIGHTS_W: f32 = 74.0;
 
 /// Matched-flight ids for the controls that move between the titlebar and the sidebar.
-pub(crate) const NAV_HOME: &str = "shell-nav-home";
+pub(crate) const NAV_SETTINGS: &str = "shell-nav-settings";
 pub(crate) const NAV_SEARCH: &str = "shell-nav-search";
 pub(crate) const NAV_NEW: &str = "shell-nav-new";
 pub(crate) const NAV_AUTOMATIONS: &str = "shell-nav-automations";
 
 /// Memoized narrow titlebar tabs trigger while the tabs drawer is closed, keyed on active tab
-/// identity/title/status/avatar, Home state, visible tab count, palette, readability, scale, touch, and locale.
+/// identity/title/status/avatar, navigation state, visible tab count, palette, readability, scale, touch, and locale.
 fn narrow_tabs_trigger(s: &App, p: &Pal) -> El {
     use crate::narrow::NarrowHost as _;
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -102,7 +102,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     }
     // A narrow window's row holds one trigger for the tabs' drawer, `px-2` (`titlebar.tsx:755`),
     // and the titlebar items' row 6 after it (`gap-1.5`).
-    if chrome.narrow {
+    if chrome.narrow && !s.settings_open() {
         let items = crate::plugin_host::titlebar_items(s, p);
         let trigger = narrow_tabs_trigger(s, p);
         let mut built = bar.trailing_padding(if items.is_some() { 8.0 } else { 8.0 + 6.0 }).tabs(trigger);
@@ -121,7 +121,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         }
         return Some(built.build(&crate::palette::kit(p)).role("group").window_drag_thresholded());
     }
-    if !top {
+    if s.shows_sidebar() {
         // Stationary titlebar toggle swaps immediately (`packages/app/src/shell/titlebar/titlebar.tsx:810`).
         let open = *s.sidebar_open;
         let toggle = if open {
@@ -137,26 +137,25 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
         } else {
             toggle_button(s, p, false, false)
         };
-        let mut built = bar.leading(toggle);
+        bar = bar.leading(toggle);
+    }
+    if !top || s.settings_open() {
         if let Some(items) = crate::plugin_host::titlebar_items(s, p) {
             let items = match ui_direction() {
                 rune::Direction::Rtl => items.ml(12.0),
                 _ => items.mr(12.0),
             };
-            built = built.trailing(items);
+            bar = bar.trailing(items);
         }
-        return Some(built.build(&crate::palette::kit(p)).role("group").window_drag_thresholded());
+        return Some(bar.build(&crate::palette::kit(p)).role("group").window_drag_thresholded());
     }
     // `-me-0.5`: the first tab's avatar 10 from Search, past the row's gap and the tab's own inset (#63108).
-    let settings_open = s.settings_open();
     let route = rune::Tracked::untracked(&s.route);
-    let home_open = *route == Route::Home && *s.gestures.home_open && !settings_open;
-    let auto_open = *route == Route::Automations && !settings_open;
+    let auto_open = *route == Route::Automations;
     let nav_ver = (
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
         opencode_i18n::locale().id(),
         crate::keymap::overrides::version(),
-        home_open,
         auto_open,
         s.search_label(),
     );
@@ -166,7 +165,7 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
             .mr(-2.0)
             .center_y()
             .no_window_drag()
-            .child(home_button(p, home_open))
+            .child(settings_button(p))
             .child(search_button(p, s.search_label()))
             .child(automations_button(p, auto_open))
     });
@@ -238,14 +237,12 @@ fn automations_button(p: &Pal, open: bool) -> El {
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
 }
 
-fn home_button(p: &Pal, open: bool) -> El {
-    let label = t!("home.title");
-    nav_button(p, "home", label, &super::sidebar::pinned_area::SESSIONS_STACK, open)
-        .help(label).help_keys(crate::keymap::Bind::Home.keycaps())
-        .matched(NAV_HOME).matched_crop().motion(GLIDE)
-        .on_press(|s: &mut App, tx: &mut Tx| {
-            s.toggle_home(tx);
-        })
+fn settings_button(p: &Pal) -> El {
+    let label = t!("sidebar.settings");
+    nav_button(p, "settings", label, &ic::SETTINGS_GEAR, false)
+        .help(label).help_keys(crate::keymap::Bind::Settings.keycaps())
+        .matched(NAV_SETTINGS).matched_crop().motion(GLIDE)
+        .on_press(App::toggle_settings)
 }
 
 fn search_button(p: &Pal, label: &'static str) -> El {

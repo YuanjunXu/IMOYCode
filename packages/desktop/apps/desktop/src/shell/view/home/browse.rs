@@ -474,7 +474,7 @@ pub(crate) fn key_impl(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn option(p: &Pal, key: &str, label: &str, active: bool) -> El {
-    let mut r = row()
+    row()
         .key(key)
         .role("option")
         .label(label)
@@ -484,12 +484,9 @@ fn option(p: &Pal, key: &str, label: &str, active: bool) -> El {
         .px(8.0)
         .center_y()
         .radius(6.0)
-        .hover(if active { rune::Color::TRANSPARENT } else { p.hover })
-        .child(text(label).font(UI).color(p.text).truncate());
-    if active {
-        r = r.fill(p.hover);
-    }
-    r
+        .fill(p.row_fill(active))
+        .hover(p.row_hover(active))
+        .child(text(label).font(UI).color(p.text).truncate())
 }
 
 fn row_el(p: &Pal, item: BrowseRow<'_>, key: &str, active: bool) -> El {
@@ -602,6 +599,7 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
     }
     list = flush_skipped(list, &mut skipped);
     let field = TextInput::new(edit)
+        .plain()
         .width(None)
         .placeholder(hint.clone())
         .label(hint.clone())
@@ -617,7 +615,8 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
         })
         .on_key(key_impl)
         .build(kit)
-        .key("browse-query");
+        .key("browse-query").radius(6.0);
+    let field = opencode_ui::widgets::search_field(p, edit, field);
     let mut viewport = col().w_full().min_h(0.0).shrink().clip_soft(0.0);
     if window.is_some() {
         // Opt out of GPU pose-only scroll so `window_layout_with` wakes on band crossings.

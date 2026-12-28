@@ -90,7 +90,7 @@ fn queue_close(s: &mut App, uid: &str, archived_only: bool, tx: &mut Tx) {
             Some(next) => s.select_tab(&next, tx),
             None => {
                 s.close_picker(false);
-                s.open_home(tx);
+                s.go_home(tx);
                 tx.blur();
             }
         }
@@ -368,12 +368,10 @@ pub(crate) fn flush_pending_closes(s: &mut App) {
     let close = std::mem::take(&mut s.kernel.slots.get_mut(&STRIP_MOTION).close);
     let mut tx = Tx::default();
     let drain = apply_pending_closes(s, close, &[], &mut tx);
-    if (drain.saw_archive_close || drain.saw_user_close) && s.tabs.is_empty() {
-        if !s.settings_open() && *s.route != crate::Route::Automations {
-            s.open_home(&mut tx);
-        } else {
-            *s.gestures.home_open = true;
-        }
+    if (drain.saw_archive_close || drain.saw_user_close) && s.tabs.is_empty()
+        && !s.settings_open() && *s.route != crate::Route::Automations
+    {
+        s.go_home(&mut tx);
     }
 }
 

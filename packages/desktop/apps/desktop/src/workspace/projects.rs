@@ -9,6 +9,8 @@
 //! `before_open_project_dialog`, `open_settings_project`) dispatch behind
 //! `#[rune::split("switcher")]` via [`super::search::split`].
 
+pub(crate) mod catalog;
+
 #[cfg(not(target_arch = "wasm32"))]
 pub use opencode_feature_projects::folder_name;
 pub use opencode_feature_projects::{
@@ -388,11 +390,30 @@ impl ProjectsHost for App {
 
 impl App {
     pub(crate) fn init_used_projects(&mut self, seed: ProjectSeed) {
+        let local = catalog::local_default(self).is_some();
+        if local {
+            let mut projects = std::mem::take(&mut *self.projects);
+            catalog::filter(self, &mut projects);
+            *self.projects = projects;
+        }
+        let live = matches!(seed, ProjectSeed::Live(_));
         init_used_projects(self, seed);
+        if local {
+            catalog::restore_membership(self, live);
+            if live {
+                catalog::restore_draft_directories(self);
+            }
+        }
     }
 
     pub(crate) fn touch_project(&mut self, id: &str) {
         touch_project(self, id);
+    }
+
+    pub(crate) fn note_project_activity(&mut self, id: &str) {
+        if self.project(id).is_some() && !self.is_project_closed(id) {
+            self.touch_project(id);
+        }
     }
 
     pub fn used_projects(&self) -> Vec<&Project> {
@@ -457,11 +478,13 @@ impl App {
     pub(crate) fn apply_project_opened(
         &mut self,
         requested: &str,
-        location: LocationInfo,
-        projects: Vec<Project>,
+        mut location: LocationInfo,
+        mut projects: Vec<Project>,
         session: Option<SessionInfo>,
         tx: &mut Tx,
     ) {
+        catalog::register(self, &mut location, &projects);
+        catalog::filter(self, &mut projects);
         let opened_dir = clean_dir(if location.directory.is_empty() { &location.project_directory } else { &location.directory });
         let opened_root = clean_dir(if location.canonical.is_empty() { &opened_dir } else { &location.canonical });
         let pid = location.project_id.clone();
@@ -581,6 +604,9 @@ pub(crate) fn spawn_job_impl(s: &mut App, job: ProjectsJob) {
 
 pub(crate) fn hide_project_impl(s: &mut App, id: &str, tx: &mut Tx) {
     let removed_dir = s.project(id).map(|p| p.directory.clone());
+    if removed_dir.as_deref().is_some_and(|dir| catalog::is_default(crate::servers::runtime::active(s), dir)) {
+        return;
+    }
     let server = crate::plugin_host::services::session::server_id(crate::servers::runtime::active(s));
     opencode_feature_projects::hide_project(s, id, tx);
     rune::Tracked::touch(&s.projects);
@@ -593,6 +619,9 @@ pub(crate) fn close_project_impl(s: &mut App, server: &ServerKey, id: &str, tx: 
     let Some(proj_dir) = crate::servers::runtime::with_server(s, server, |s| s.project(id).map(|p| p.directory.clone())).flatten() else {
         return;
     };
+    if catalog::is_default(server, &proj_dir) {
+        return;
+    }
     let target_key = opencode_servers::home::same_directory_key(&proj_dir);
     let matching_uids: Vec<String> = s
         .tabs

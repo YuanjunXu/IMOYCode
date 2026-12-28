@@ -1,7 +1,5 @@
-//! Settings (⌘, or the palette's Open settings): Desktop's routed two-pane screen
-//! (`settings/shell.tsx`, `navigation.tsx`, `settings.css`): a 328 pt rail of grouped pages
-//! beside a 720 pt column with the open page, the whole screen scrolling under each page's
-//! sticky header. Preferences persist through host-configured storage in Desktop's `settings.v3`
+//! Settings (⌘, or the palette's Open settings): full-window navigation and page content.
+//! Preferences persist through host-configured storage in Desktop's `settings.v3`
 //! shape where they share a name.
 //!
 //! All state transitions, search indexing, key handlers, job execution, and poll loops operate on

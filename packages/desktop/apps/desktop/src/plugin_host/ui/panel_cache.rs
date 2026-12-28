@@ -356,11 +356,7 @@ fn panel_surface_is_active(
         return true;
     }
     let st = side.sessions.get(root_sid);
-    let side_is_open = if rune::Tracked::untracked(&app.settings).shared_side_panel {
-        side.shared_open.unwrap_or(false)
-    } else {
-        st.is_some_and(|s| s.visibility.open())
-    };
+    let side_is_open = side.preview_open(root_sid, rune::Tracked::untracked(&app.settings).shared_side_panel);
     let bottom_is_open = st.is_some_and(|s| s.bottom_open);
     if !side_is_open && !bottom_is_open {
         return false;

@@ -631,23 +631,24 @@ fn loading_skeleton(p: &Pal, (width, _): (f32, f32)) -> El {
         .child(skeleton_bar(p, 180.0, 12.0, 0.9))
         .child(skeleton_bar(p, 320.0, 10.0, 0.55))
         .child(skeleton_bar(p, 260.0, 10.0, 0.45));
-    let content = col().key("settings-skeleton-content").grow(1.0).shrink().min_w(0.0).max_w(720.0).gap(16.0)
+    let content = col().key("settings-skeleton-content").grow(1.0).shrink().min_w(0.0).gap(16.0)
         .child(skeleton_bar(p, 120.0, 14.0, 0.85))
         .child(card.clone())
         .child(card);
-    if width > 0.0 && width < 800.0 {
-        return col().key("settings-skeleton").w_full().h_full().padding(16.0).gap(16.0).fill(p.bg_base)
+    if super::shell::is_narrow(width) {
+        return super::shell::panel_frame(p).fill(p.bg_base).key("settings-skeleton").w_full().padding(16.0).gap(16.0)
             .child(skeleton_bar(p, 160.0, 28.0, 0.7))
             .child(content);
     }
-    let rail = col().key("settings-skeleton-rail").w(240.0).gap(10.0)
-        .child(skeleton_bar(p, 228.0, 28.0, 0.7))
+    let rail = super::shell::sidebar_frame(p, width).key("settings-skeleton-rail").gap(10.0)
+        .child(skeleton_bar(p, 160.0, 38.0, 0.7))
         .child(skeleton_bar(p, 140.0, 12.0, 0.6))
         .child(skeleton_bar(p, 160.0, 12.0, 0.5))
         .child(skeleton_bar(p, 120.0, 12.0, 0.45))
         .child(skeleton_bar(p, 150.0, 12.0, 0.4));
-    row().key("settings-skeleton").w_full().h_full().justify_center().px(24.0).pt(32.0).fill(p.bg_base)
-        .child(row().w_full().max_w(1056.0 - 48.0).items_start().gap(28.0).child(rail).child(content))
+    row().key("settings-skeleton").w_full().h_full().gap(opencode_ui::widgets::SHELL_GAP)
+        .child(rail)
+        .child(super::shell::panel_frame(p).grow(1.0).min_w(0.0).padding(24.0).child(content))
 }
 
 fn failed_view(p: &Pal, err: &LazyError<SplitError>) -> El {

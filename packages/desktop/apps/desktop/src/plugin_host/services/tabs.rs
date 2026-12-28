@@ -210,7 +210,7 @@ pub(crate) fn apply_open(app: &mut App, server: ServerKey, session_id: Option<St
         let _ = app.show_draft();
         app.apply_default_destination();
         if let Some(pid) = app.project_at(&dir).map(|p| p.id.clone()) {
-            app.touch_project(&pid);
+            app.note_project_activity(&pid);
         }
         if !crate::auto_focus_composer(tx) {
             app.composer.focused = false;

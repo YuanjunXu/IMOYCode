@@ -87,7 +87,7 @@ fn entry_row_shell(
     let unhide_w = unhide.as_ref().map_or(0.0, |(_, uw)| uw + 8.0);
     let indent = if lead.is_some() { LEAD_W } else { 0.0 };
     let main = match &e.action {
-        Action::File(path) => file_main(p, path, q),
+        Action::File(path) => file_main(p, path, q, active),
         _ => {
             // The row's text: the row less its 8/6 pt sides, the lead and the trailing parts.
             let trailing_w = trailing.as_ref().map_or(0.0, |(_, tw)| tw + 8.0) + unhide_w;
@@ -104,7 +104,7 @@ fn entry_row_shell(
                     _ => Words::Beside,
                 }
             };
-            let words = row_text(p, e, q, text_w, archived, words);
+            let words = row_text(p, e, q, text_w, archived, words, active);
             row().key("main").grow(1.0).shrink().min_w(0.0).gap(8.0).center_y().children(lead).child(words)
         }
     };
@@ -123,8 +123,7 @@ fn entry_row_shell(
         .child(context)
 }
 
-/// A row's own parts (`PaletteRow`): an option 6 pt round, 8 and 6 in, with the hover overlay
-/// while highlighted.
+/// 命令和搜索结果共用选中行底色。
 fn option_shell(p: &Pal, e: &Entry, active: bool, shell: El) -> El {
     shell
         .role("option")
@@ -135,14 +134,14 @@ fn option_shell(p: &Pal, e: &Entry, active: bool, shell: El) -> El {
         .pl(8.0)
         .pr(6.0)
         .radius(6.0)
-        .fill(if active { p.hover } else { Color::TRANSPARENT })
+        .fill(p.row_fill(active))
         // A contrast theme's highlight is an edge, not only a wash it may lose.
         .border(if active && p.forced { 2.0 } else { 0.0 }, p.text)
         // Each row is a `<button>`, so Tab goes from the search field down the rows and wraps in
         // the dialog; one Tab reached shows the highlight's overlay and no ring, and Return or
         // Space runs it (`dialog.css:208-215`). The highlight stays where the keys left it.
         .focusable(true)
-        .focus_fill(if active { Color::TRANSPARENT } else { p.hover })
+        .focus_fill(p.row_active)
         .no_focus_ring()
         .transition(Transition::none())
         .motion(Spring::NONE)
@@ -159,11 +158,13 @@ enum Words {
     Title,
 }
 
-fn row_text(p: &Pal, e: &Entry, q: &str, w: f32, archived: bool, words: Words) -> El {
+fn row_text(p: &Pal, e: &Entry, q: &str, w: f32, archived: bool, words: Words, active: bool) -> El {
+    let accent = p.row_ink(active, p.accent);
+    let secondary = if active { p.muted } else { p.faint };
     let fade = |c: Color| if archived { c.alpha(c.a * 0.7) } else { c };
     // Each in its own direction (`dialog.tsx:166-171`, `:236-243`); a project's folder reads left
     // to right, as a file's path does.
-    let title = highlighted(&e.title, q, UI, fade(p.text), p.accent).truncate().dir(Direction::Auto);
+    let title = highlighted(&e.title, q, UI, fade(p.text), accent).truncate().dir(Direction::Auto);
     let described = if matches!(e.action, Action::Project { .. }) { Direction::Ltr } else { Direction::Auto };
     // At 640 pt or narrower the description goes under the title (`dialog.css:127-138`).
     if words == Words::Stacked {
@@ -174,7 +175,7 @@ fn row_text(p: &Pal, e: &Entry, q: &str, w: f32, archived: bool, words: Words) -
             .min_w(0.0)
             .gap(1.0)
             .child(title.shrink().min_w(0.0))
-            .child(highlighted(&e.description, q, UI, fade(p.faint), p.accent).truncate().shrink().min_w(0.0).dir(described));
+            .child(highlighted(&e.description, q, UI, fade(secondary), accent).truncate().shrink().min_w(0.0).dir(described));
     }
     let bare = words == Words::Title;
     let mut words = row().key("words").grow(1.0).shrink().min_w(0.0).gap(6.0).center_y();
@@ -182,7 +183,7 @@ fn row_text(p: &Pal, e: &Entry, q: &str, w: f32, archived: bool, words: Words) -
         return words.child(title.shrink().min_w(0.0));
     }
     words = words.child(row().key("title").max_w((w * 0.6).max(0.0)).center_y().child(title.shrink().min_w(0.0)));
-    words.child(highlighted(&e.description, q, UI, fade(p.faint), p.accent).truncate().grow(1.0).shrink().min_w(0.0).dir(described))
+    words.child(highlighted(&e.description, q, UI, fade(secondary), accent).truncate().grow(1.0).shrink().min_w(0.0).dir(described))
 }
 
 /// Zero-alloc split of a workspace file path into `(display_dir, basename)`, matching
@@ -205,7 +206,8 @@ pub(super) fn file_parts(path: &str) -> (Cow<'_, str>, &str) {
 
 /// A file's row: its coloured `FileIcon` badge, then its folder (`text-muted`, 440, cut first)
 /// and name (`text-base`, 440) as one path (`dialog.css:91-114`).
-fn file_main(p: &Pal, path: &str, q: &str) -> El {
+fn file_main(p: &Pal, path: &str, q: &str, active: bool) -> El {
+    let accent = p.row_ink(active, p.accent);
     let (dir, name) = file_parts(path);
     row()
         .key("main")
@@ -223,8 +225,8 @@ fn file_main(p: &Pal, path: &str, q: &str) -> El {
                 .center_y()
                 // A path reads left to right (`dialog.tsx:152`).
                 .dir(Direction::Ltr)
-                .child(highlighted(&dir, q, UI, p.muted, p.accent).truncate().shrink().min_w(0.0))
+                .child(highlighted(&dir, q, UI, p.muted, accent).truncate().shrink().min_w(0.0))
                 // The name never gives way (`flex-shrink: 0`).
-                .child(highlighted(name, q, UI, p.text, p.accent).min_w(width_in(name, &dlg::first_match_span(name, q, p.accent).into_iter().collect::<Vec<_>>(), UI, Direction::Ltr))),
+                .child(highlighted(name, q, UI, p.text, accent).min_w(width_in(name, &dlg::first_match_span(name, q, accent).into_iter().collect::<Vec<_>>(), UI, Direction::Ltr))),
         )
 }

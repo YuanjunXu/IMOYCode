@@ -50,17 +50,11 @@ pub fn select_next_if_current(s: &mut App, uid: &str, tx: &mut Tx) {
     }
 }
 
-/// Periodic navigation housekeeping: places the open session (`Placed`) and resurfaces hidden
-/// sessions that replied or whose time ran out, their rows moving on the list's springs.
+/// 恢复已收到回复或隐藏时间到期的会话。
 pub fn poll(s: &mut App, _now: f64, tx: &mut Tx) -> bool {
-    // A held key stepping through the list places each session it opens at once, so rows don't
-    // fade out from under the keyboard on every step (`OpenMode::RapidRepeat`).
-    let placed = crate::session::meta::open::repeating(s) && super::place_open(s);
-    let moved = super::list::animate_moves(s, tx, |s, _| {
-        let placed = super::place_open(s);
+    super::list::animate_moves(s, tx, |s, _| {
         let replied = super::hide::prune_replied(s);
         let expired = super::hide::show_expired(s);
-        placed || replied || expired
-    });
-    placed || moved
+        replied || expired
+    })
 }

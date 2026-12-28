@@ -31,9 +31,10 @@ pub(in crate::shell::view) fn titlebar_band(
     let insets = cx.chrome_insets();
     let top = chrome_now.layout == TabLayout::Horizontal;
     let sidebar_open = *s.sidebar_open;
-    let show_tabs_stamp = top || chrome_now.narrow || !sidebar_open;
+    let show_tabs_stamp = !s.settings_open() && (top || chrome_now.narrow || !sidebar_open);
+    let top_tabs = top && show_tabs_stamp;
     let show_titlebar_items = top || chrome_now.narrow;
-    let include_pins = top && !chrome_now.narrow;
+    let include_pins = top_tabs && !chrome_now.narrow;
     let bar_inputs = (
         (p.theme, p.generation, p.dark),
         chrome_now,
@@ -47,13 +48,13 @@ pub(in crate::shell::view) fn titlebar_band(
             opencode_i18n::locale().id(),
             s.effective_zoom_for(cx.system_text_scale()).to_bits(),
             sidebar_open,
-            top.then(|| s.can_tear()),
-            top.then(|| crate::tab_hints::shown(s)),
+            top_tabs.then(|| s.can_tear()),
+            top_tabs.then(|| crate::tab_hints::shown(s)),
         ),
         (
             show_tabs_stamp.then(|| tab_strip::open_tabs_sessions_stamp(s, include_pins)),
             show_tabs_stamp.then(|| s.browser_heard_stamp()),
-            top.then(|| super::super::sidebar::pins::draft_stamp(s)),
+            top_tabs.then(|| super::super::sidebar::pins::draft_stamp(s)),
             show_titlebar_items.then(|| crate::plugin_host::titlebar_surfaces_version(s, top)),
             show_titlebar_items.then(|| crate::plugin_host::ui::tooltip::slot_version_any(s, &["titlebar:"])),
             (!show_titlebar_items).then(crate::keymap::overrides::version),

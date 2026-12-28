@@ -126,7 +126,7 @@ fn view_inner(host: &dyn ProjectSwitcherHost, ops: &dyn ProjectSwitcherOps, p: &
         dlg::compact_search_field(&host.project_switcher().search, p, "project-switcher-input", placeholder).label_static(placeholder),
         lit.as_deref().map(|k| format!("psw-{k}")),
     ));
-    let search = dlg::compact_search_row("project-switcher-field", dlg::COMPACT_SEARCH_ROW, leading, input, None);
+    let search = dlg::compact_search_row(p, &host.project_switcher().search, "project-switcher-field", dlg::COMPACT_SEARCH_ROW, leading, input, None);
 
     // `command-palette-results` (`location/dialog.css:51-62`): 6 in at the sides and foot, rows 2
     // apart, 4 above the first row unless a group title starts the group.
@@ -274,7 +274,7 @@ fn flush_gap(children: &mut Vec<El>, skipped: &mut Option<(usize, usize)>) {
 fn draw_row(host: &dyn ProjectSwitcherHost, ops: &dyn ProjectSwitcherOps, p: &Pal, spec: ProjectRowSpec<'_>) -> El {
     let ProjectRowSpec { r, active, q, w, reveal_on_hover } = spec;
     let multi = !host.project_switcher().servers().is_empty();
-    let main = row_main(host, p, r, q, w);
+    let main = row_main(host, p, r, q, w, active);
     // Only a moving pointer takes the row (`dialog.tsx:395-399`), so rows the keys scroll
     // under a still one leave the highlight alone.
     let line = ops.wire_row(
@@ -297,11 +297,13 @@ fn draw_row(host: &dyn ProjectSwitcherHost, ops: &dyn ProjectSwitcherOps, p: &Pa
     }
 }
 
-fn row_main(s: &dyn ProjectSwitcherHost, p: &Pal, r: &SwitcherRow, q: &str, w: f32) -> El {
+fn row_main(s: &dyn ProjectSwitcherHost, p: &Pal, r: &SwitcherRow, q: &str, w: f32, active: bool) -> El {
+    let accent = p.row_ink(active, p.accent);
+    let secondary = if active { p.muted } else { p.faint };
     let option = matches!(r.kind, RowKind::Other { .. } | RowKind::Add);
     let title_ink = if option { p.muted } else { p.text };
-    let title = dlg::highlight_folded(&r.title, q, UI, title_ink, p.accent);
-    let description = |t: &str| dlg::highlight_folded(t, q, UI, p.faint, p.accent).grow(1.0).shrink().min_w(0.0);
+    let title = dlg::highlight_folded(&r.title, q, UI, title_ink, accent);
+    let description = |t: &str| dlg::highlight_folded(t, q, UI, secondary, accent).grow(1.0).shrink().min_w(0.0);
     // The name keeps up to 55% of its text (a worktree's title 60%) while the folder gives way:
     // the row less its insets, glyph and chevron.
     let text_w = w - 12.0 - 12.0 - 24.0 - if matches!(r.kind, RowKind::Project { drillable: true, .. }) { 24.0 } else { 0.0 };

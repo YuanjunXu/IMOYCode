@@ -277,6 +277,7 @@ pub fn start_first_reads() {
 /// staged catalogs (synchronous for headless snapshots; non-blocking after connect otherwise).
 pub struct First {
     projects: Vec<WireProject>,
+    project_error: Option<String>,
     sessions: Option<Vec<opencode_kit::model::SessionInfo>>,
     active: Option<HashSet<String>>,
     tier1: Option<[Option<Value>; 4]>,
@@ -317,7 +318,7 @@ impl First {
         };
         let [projects_path, sessions_path, active_path] = TIER0_READS;
         #[cfg(target_arch = "wasm32")]
-        let (projects, sessions, active, tier1) = {
+        let (projects, sessions, active, tier1, project_error) = {
             let _ = include_tier1;
             // A page started Tier-0 reads with itself (`start_first_reads`); a retry starts them here.
             // On failure, drop only the remaining Tier-0 entries so stale errors never linger across
@@ -326,13 +327,13 @@ impl First {
             let projects = get_projects(projects_path).await.map_err(|e| { server.drop_started_gets(&[sessions_path, active_path]); e.to_string() })?;
             let sessions = optional_index(get_sessions(sessions_path).await).inspect_err(|_| server.drop_started_gets(&[active_path]))?;
             let active = optional_index(get_active(active_path).await)?;
-            (projects, sessions, active, None)
+            (projects, sessions, active, None, None)
         };
         // Tier-0 reads in parallel (+ zero-DOM Tier-1 catalogs for synchronous headless snapshots).
         // Transient 503/transport failures on `sessions` or `active` fail the probe so a mid-restart
         // drain retries cleanly instead of committing an empty session list.
         #[cfg(not(target_arch = "wasm32"))]
-        let (projects, sessions, active, tier1) = {
+        let (projects, sessions, active, tier1, project_error) = {
             use opencode_kit::async_task::block_on_fast;
             fn join<T>(t: std::thread::ScopedJoinHandle<'_, T>) -> Result<T, String> { t.join().map_err(|_| "first read panicked".to_owned()) }
             std::thread::scope(|scope| {
@@ -348,7 +349,8 @@ impl First {
                         })
                     }).collect::<Vec<_>>()
                 });
-                let projects = block_on_fast(get_projects(projects_path)).map_err(|e| e.to_string())?;
+                let mut projects = block_on_fast(get_projects(projects_path)).map_err(|e| e.to_string())?;
+                let project_error = block_on_fast(crate::projects::catalog::prepare(server, &mut projects)).err();
                 let (sessions, active) = (optional_index(join(s)?)?, optional_index(join(ac)?)?);
                 let tier1 = match t1 {
                     Some(handles) => {
@@ -358,10 +360,10 @@ impl First {
                     }
                     None => None,
                 };
-                Ok::<_, String>((projects, sessions, active, tier1))
+                Ok::<_, String>((projects, sessions, active, tier1, project_error))
             })?
         };
-        Ok(First { projects, sessions, active, tier1 })
+        Ok(First { projects, sessions, active, tier1, project_error })
     }
 }
 
@@ -703,6 +705,9 @@ impl App {
     }
 
     pub(crate) fn apply_first(&mut self, f: First) {
+        if let Some(error) = f.project_error {
+            crate::status_toast::fail(self, opencode_i18n::t!("desktop.onboarding.defaultProject"), crate::status_toast::plain(&error));
+        }
         // A window that started in its opener's copy (a torn-out tab's) reads only what it
         // lacks: the copy is live, and newer than these reads.
         let joined = crate::windows::peer::joined(self);
@@ -727,8 +732,7 @@ impl App {
             crate::connect::picker_reads::first(self, tier1);
         }
         crate::windows::peer::touch(self);
-        // A fresh profile has used no projects yet: Home lists none, as Desktop's
-        // `usedProjectIDs` starts empty; upgraded V1 stores reconcile `server.projects` and stale IDs.
+        // 先恢复项目成员，再按最近活动排序。
         let seed = match &*self.source {
             Source::Live { server, .. } => crate::projects::ProjectSeed::Live(
                 crate::tabs::load_projects_for_key(crate::servers::runtime::active(self), &server.base),

@@ -119,8 +119,7 @@ mod web {
             let sy = (by + (bh - pitch * 14.0) / 2.0).round();
             let k = (pitch / 3.0) as f32;
             let at = [(sx - bx) as f32, (sy - by) as f32];
-            let (stem, weak) = letter_colors(p);
-            let (stem, weak) = (stem.alpha(stem.a * 0.16), weak.alpha(weak.a * 0.16));
+            let (stem, weak) = opencode_ui::wordmark::letter_colors(p);
             let still = logo_at(k, stem, weak).key("wordmark").absolute(at[0], at[1]);
             let boxed =
                 el().key("wordmark-box").w(bw as f32).h(bh as f32).instant_changes().child(still);
@@ -135,15 +134,6 @@ mod web {
                 );
             }
             logo
-        }
-
-        fn letter_colors(p: &Pal) -> (rune::Color, rune::Color) {
-            let hex = |h: &str| rune::color::hex(h).unwrap_or(rune::Color::BLACK);
-            match (p.theme, p.dark) {
-                (0, true) => (hex("#7e7e7e"), hex("#343434")),
-                (0, false) => (hex("#8f8f8f"), hex("#8f8f8f").alpha(0.3)),
-                (_, _) => (p.standard.icon, p.standard.icon.alpha(0.3)),
-            }
         }
     }
 }

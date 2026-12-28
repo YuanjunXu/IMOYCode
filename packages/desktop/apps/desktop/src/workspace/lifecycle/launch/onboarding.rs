@@ -1,11 +1,9 @@
-//! First-launch default project creation and persistent onboarding state machine
+//! First-launch default draft and persistent onboarding state machine
 //! (`packages/desktop/src/main/lifecycle/onboarding-machine.ts`, `onboarding.ts`,
 //! `packages/desktop/src/renderer/onboarding/index.tsx`).
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::cell::Cell;
-#[cfg(not(target_arch = "wasm32"))]
-use std::path::PathBuf;
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::atomic::{AtomicU8, Ordering};
 #[cfg(not(target_arch = "wasm32"))]
@@ -27,7 +25,7 @@ use crate::App;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::Route;
 
-// Browser (`wasm32`) windows never launch fresh against a local sidecar or create `Documents`
+// Browser (`wasm32`) windows never launch fresh against a local sidecar or create local
 // directories, so keep inert stubs here (`eligible_for_splash` stays native-only because its sole
 // caller is native `shell/view/splash.rs`).
 #[cfg(target_arch = "wasm32")]
@@ -111,11 +109,7 @@ enum State {
     /// Startup has not yet decided whether this profile needs first-launch onboarding.
     #[default]
     Unknown,
-    /// First-launch onboarding has not completed yet (`next_attempt` starts at 1).
-    Pending { next_attempt: u32, wait: PendingWait },
-    /// One window claimed the run and is creating the default project directory.
-    Finishing { attempt: u32 },
-    /// Onboarding completed (created the default project or observed existing profile state).
+    Pending { wait: PendingWait },
     Completed,
 }
 
@@ -125,14 +119,11 @@ enum Event {
     SyncedComplete,
     AwaitPluginSources { now: Instant },
     PluginSourcesReady,
-    FinishRequested { directory: Option<PathBuf> },
-    FinishSucceeded { attempt: u32 },
-    FinishFailed { attempt: u32 },
+    FinishRequested,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 enum Effect {
-    MakeDirectory { attempt: u32, directory: PathBuf },
     PersistComplete,
 }
 
@@ -142,8 +133,6 @@ const STATE_UNKNOWN: u8 = 0;
 const STATE_PENDING: u8 = 1;
 #[cfg(not(target_arch = "wasm32"))]
 const STATE_COMPLETED: u8 = 2;
-#[cfg(not(target_arch = "wasm32"))]
-const STATE_FINISHING: u8 = 3;
 
 /// Lock-free mirror of [`STATE`]; [`STATE_COMPLETED`] is strictly terminal once observed.
 #[cfg(not(target_arch = "wasm32"))]
@@ -161,7 +150,6 @@ fn sync_state_tag(state: State) {
     let tag = match state {
         State::Unknown => STATE_UNKNOWN,
         State::Pending { .. } => STATE_PENDING,
-        State::Finishing { .. } => STATE_FINISHING,
         State::Completed => {
             mark_completed();
             return;
@@ -184,7 +172,7 @@ fn step(state: &mut State, event: Event) -> Effects<Effect> {
             *state = if complete {
                 State::Completed
             } else {
-                State::Pending { next_attempt: 1, wait: PendingWait::Idle }
+                State::Pending { wait: PendingWait::Idle }
             };
             Effects::none()
         }
@@ -192,29 +180,17 @@ fn step(state: &mut State, event: Event) -> Effects<Effect> {
             *state = State::Completed;
             Effects::none()
         }
-        (State::Pending { next_attempt, wait: PendingWait::Idle }, Event::AwaitPluginSources { now }) => {
-            *state = State::Pending { next_attempt, wait: PendingWait::PluginSources { since: now } };
+        (State::Pending { wait: PendingWait::Idle }, Event::AwaitPluginSources { now }) => {
+            *state = State::Pending { wait: PendingWait::PluginSources { since: now } };
             Effects::none()
         }
-        (State::Pending { next_attempt, wait: PendingWait::PluginSources { .. } }, Event::PluginSourcesReady) => {
-            *state = State::Pending { next_attempt, wait: PendingWait::Settled };
+        (State::Pending { wait: PendingWait::PluginSources { .. } }, Event::PluginSourcesReady) => {
+            *state = State::Pending { wait: PendingWait::Settled };
             Effects::none()
         }
-        (State::Pending { .. }, Event::FinishRequested { directory: None }) => {
+        (State::Pending { .. }, Event::FinishRequested) => {
             *state = State::Completed;
             Effects::one(Effect::PersistComplete)
-        }
-        (State::Pending { next_attempt, .. }, Event::FinishRequested { directory: Some(directory) }) => {
-            *state = State::Finishing { attempt: next_attempt };
-            Effects::one(Effect::MakeDirectory { attempt: next_attempt, directory })
-        }
-        (State::Finishing { attempt }, Event::FinishSucceeded { attempt: done }) if attempt == done => {
-            *state = State::Completed;
-            Effects::one(Effect::PersistComplete)
-        }
-        (State::Finishing { attempt }, Event::FinishFailed { attempt: failed }) if attempt == failed => {
-            *state = State::Pending { next_attempt: attempt.saturating_add(1), wait: PendingWait::Idle };
-            Effects::none()
         }
         _ => Effects::none(),
     }
@@ -399,9 +375,7 @@ pub(super) fn poll(s: &mut App, tx: &mut Tx) -> bool {
     false
 }
 
-/// A new profile's first window, on Home with no tabs and only the built-in sidecar server:
-/// Desktop's first launch (`lifecycle/onboarding.ts`, `renderer/onboarding/index.tsx`) makes
-/// `Documents/Default Project`, adds it as a project, and opens a new session draft there.
+/// 首次启动只负责打开草稿，目录由本机项目加载流程准备。
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn first_launch(s: &mut App, tx: &mut Tx) {
     if !eligible_for_onboarding(s) {
@@ -453,95 +427,18 @@ pub(crate) fn first_launch(s: &mut App, tx: &mut Tx) {
         }
     }
     cancel_sources_wake(s, tx);
-    let should_trigger = on_empty_home && only_sidecar;
-    let directory = if should_trigger {
-        let Some(dir) = documents_dir().map(|d| d.join(opencode_i18n::t!("desktop.onboarding.defaultProject"))) else {
-            crate::view::splash::reveal_now(s, tx);
-            return;
-        };
-        Some(dir)
-    } else {
-        None
-    };
-
-    let effects = dispatch(Event::FinishRequested { directory });
-    if effects.is_empty() {
-        crate::view::splash::reveal_now(s, tx);
-        return;
-    }
-    for effect in effects {
-        match effect {
-            Effect::PersistComplete => {
-                persist_complete();
-                crate::view::splash::reveal_now(s, tx);
+    for Effect::PersistComplete in dispatch(Event::FinishRequested) {
+        persist_complete();
+        if on_empty_home && only_sidecar && crate::arg("--directory").is_none()
+            && let Some(dir) = crate::projects::catalog::default_directory(crate::servers::runtime::active(s))
+        {
+            s.new_session_in(dir, tx);
+            if crate::auto_focus_composer(tx) {
+                s.composer.focused = true;
             }
-            Effect::MakeDirectory { attempt, directory } => match std::fs::create_dir_all(&directory) {
-                Ok(()) => {
-                    for done in dispatch(Event::FinishSucceeded { attempt }) {
-                        if matches!(done, Effect::PersistComplete) {
-                            persist_complete();
-                        }
-                    }
-                    let dir = directory.to_string_lossy().into_owned();
-                    let server = crate::servers::runtime::active(s).clone();
-                    crate::projects::home::add(s, &server, vec![dir.clone()], tx);
-                    s.new_session_in(&dir, tx);
-                    if crate::auto_focus_composer(tx) {
-                        s.composer.focused = true;
-                    }
-                    crate::view::splash::onboarding_settled(s, tx);
-                }
-                Err(err) => {
-                    for _ in dispatch(Event::FinishFailed { attempt }) {}
-                    crate::status_toast::fail(
-                        s,
-                        opencode_i18n::t!("common.requestFailed"),
-                        err.to_string(),
-                    );
-                    crate::view::splash::reveal_now(s, tx);
-                }
-            },
+            crate::view::splash::onboarding_settled(s, tx);
+            return;
         }
     }
-}
-
-/// The user's Documents folder, as Electron's `app.getPath("documents")` finds it; under the run's
-/// own root when `RUNE_DIRS_ROOT` moves every folder the app writes.
-#[cfg(not(target_arch = "wasm32"))]
-fn documents_dir() -> Option<PathBuf> {
-    if let Some(root) = std::env::var_os("RUNE_DIRS_ROOT").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(root).join("Documents"));
-    }
-    #[cfg(target_os = "windows")]
-    return win_install::documents();
-    #[cfg(not(target_os = "windows"))]
-    {
-        let home = rune::dirs::home()?;
-        #[cfg(target_os = "linux")]
-        if let Some(dir) = xdg_documents(&home) {
-            return Some(dir);
-        }
-        Some(home.join("Documents"))
-    }
-}
-
-/// `XDG_DOCUMENTS_DIR` from `user-dirs.dirs`, as GLib reads it (`"$HOME/…"`, `"${HOME}/…"`, or an
-/// absolute path).
-#[cfg(target_os = "linux")]
-fn xdg_documents(home: &std::path::Path) -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-        .unwrap_or_else(|| home.join(".config"));
-    let text = std::fs::read_to_string(config.join("user-dirs.dirs")).ok()?;
-    let value = text.lines().find_map(|l| l.trim().strip_prefix("XDG_DOCUMENTS_DIR="))?.trim().trim_matches('"');
-    let path = if value == "$HOME" || value == "${HOME}" {
-        home.to_path_buf()
-    } else if let Some(rest) = value.strip_prefix("$HOME/").or_else(|| value.strip_prefix("${HOME}/")) {
-        home.join(rest.trim_start_matches('/'))
-    } else {
-        PathBuf::from(value)
-    };
-    (path.is_absolute() && path != home).then_some(path)
+    crate::view::splash::reveal_now(s, tx);
 }

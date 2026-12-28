@@ -24,7 +24,7 @@ use opencode_ui::focus::FocusExt;
 use opencode_ui::virtual_key::with_prefixed_key;
 use rustc_hash::FxHashMap;
 
-use rune::{Color, El, Key, KeyEvent, Tx, col, el, icon, row, spacer, text};
+use rune::{El, Key, KeyEvent, Tx, col, el, icon, row, spacer, text};
 use rune_theme_opencode::icons;
 use session_view::composer::mode::{self, Effect, Event, Mode};
 
@@ -652,7 +652,7 @@ fn menu_impl(s: &App, p: &Pal) -> Option<[El; 2]> {
         menu = menu.child(
             with_prefixed_key("add-", item.key(), |k| row().key(k)).role("menuitem").label(item.label())
                 .h(28.0).w_full().pl(12.0).pr(6.0).gap(8.0).center_y().radius(4.0)
-                .fill(if active { p.hover } else { Color::TRANSPARENT }).press(p.pressed)
+                .fill(p.row_fill(active)).press(p.pressed)
                 .on_hover_change(move |s: &mut App, inside, tx: &mut Tx| {
                     if inside && s.kernel.slots.get(&ADD_MENU).open() { tx.instant(); s.add_menu(MenuEvent::Lit(item), tx); }
                 })
@@ -670,10 +670,10 @@ fn menu_impl(s: &App, p: &Pal) -> Option<[El; 2]> {
             let p_active = active_plugin == Some(pkey.as_str());
             let mut r = with_prefixed_key("add-plugin-", &pkey, |k| row().key(k)).role("menuitem").label(title.clone()).disabled(!enabled)
                 .h(28.0).w_full().pl(12.0).pr(6.0).gap(8.0).center_y().radius(4.0)
-                .fill(if p_active { p.hover } else { Color::TRANSPARENT });
+                .fill(p.row_fill(p_active));
             if enabled {
                 let (pkey_hover, pkey_run) = (pkey.clone(), pkey.clone());
-                r = r.hover(p.hover).press(p.pressed)
+                r = r.hover(p.row_hover(p_active)).press(p.pressed)
                     .on_hover_change(move |s: &mut App, inside, tx: &mut Tx| {
                         if inside {
                             let sl: &mut AddMenu = &mut *s.kernel.slots.get_mut(&ADD_MENU);

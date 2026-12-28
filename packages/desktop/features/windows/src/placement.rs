@@ -18,8 +18,6 @@ use opencode_storage::WindowFrame as Frame;
 
 /// Desktop's window size, in points, when none was saved.
 const DEFAULT_SIZE: (f32, f32) = (1280.0, 800.0);
-/// Desktop's Settings window size, in points, when none was saved (`windows/index.ts`, `opencode#67759`).
-const SETTINGS_DEFAULT_SIZE: (f32, f32) = (980.0, 720.0);
 /// Win32 places iconic (minimized) windows at `(-32000, -32000)` in physical desktop pixels.
 const WIN32_ICONIC_COORD: i32 = -32000;
 
@@ -440,17 +438,6 @@ pub fn first(displays: &[Display]) -> Option<Frame> {
     Some(Frame { x: Some(x), y: Some(y), width: w, height: h, display: Some(display), ..Frame::default() })
 }
 
-/// Where a Settings window with nothing saved opens (980 x 720 points, centred on the primary
-/// display, matching Desktop's `openSettings`, `opencode#67759`).
-pub fn settings_default(displays: &[Display]) -> Option<Frame> {
-    let primary = displays.iter().find(|d| d.primary).or(displays.first())?;
-    let (w, h) = size_on(primary, SETTINGS_DEFAULT_SIZE);
-    let x = primary.position.0 + (primary.size.0 as i32 - w as i32).max(0) / 2;
-    let y = primary.position.1 + (primary.size.1 as i32 - h as i32).max(0) / 2;
-    let display = [primary.position.0, primary.position.1, primary.size.0 as i32, primary.size.1 as i32];
-    Some(Frame { x: Some(x), y: Some(y), width: w, height: h, display: Some(display), ..Frame::default() })
-}
-
 /// [`DEFAULT_SIZE`] in `d`'s pixels, no larger than `d`.
 fn default_size(d: &Display) -> (u32, u32) {
     size_on(d, DEFAULT_SIZE)
@@ -506,7 +493,7 @@ pub(super) enum PlacementSaveEffect {
 }
 
 impl PlacementSave {
-    pub(super) fn latest(self) -> Option<Frame> {
+    pub fn latest(self) -> Option<Frame> {
         match self {
             Self::Unsaved | Self::Closed => None,
             Self::Saved(frame) => Some(frame),

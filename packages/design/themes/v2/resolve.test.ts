@@ -7,9 +7,7 @@ const theme: DesktopTheme = await Bun.file(new URL("../presets/oc-2.json", impor
 
 const themesDir = new URL("../presets/", import.meta.url)
 
-const bundledThemeFiles = Array.from(new Bun.Glob("*.json").scanSync({ cwd: Bun.fileURLToPath(themesDir) }))
-  .filter((name) => name !== "oc-2.json")
-  .sort()
+const bundledThemeFiles = Array.from(new Bun.Glob("*.json").scanSync({ cwd: Bun.fileURLToPath(themesDir) })).sort()
 
 describe("icon emphasis", () => {
   test.each(["light", "dark"] as const)("OC-2 %s icons increase in contrast from faint to base", (mode) => {
@@ -23,13 +21,13 @@ describe("icon emphasis", () => {
 
 describe("focus ring colour", () => {
   test.each([
-    { mode: "light", expected: "var(--v2-blue-500)" },
-    { mode: "dark", expected: "var(--v2-blue-400)" },
-  ] as const)("$mode uses the same focus token for OpenCode and custom-theme fallbacks", ({ mode, expected }) => {
+    { mode: "light", expected: "#0066ffff", fallback: "var(--v2-blue-500)" },
+    { mode: "dark", expected: "#2997ffff", fallback: "var(--v2-blue-400)" },
+  ] as const)("$mode uses system blue and retains custom-theme fallbacks", ({ mode, expected, fallback }) => {
     expect(resolveThemeV2(theme)[mode]["v2-border-border-focus"]).toBe(expected)
     expect(
       resolveThemeVariantV2({ ...theme[mode], v2Overrides: undefined }, mode === "dark")["v2-border-border-focus"],
-    ).toBe(expected)
+    ).toBe(fallback)
   })
 
   test("a custom theme can override the focus ring colour", () => {
@@ -43,21 +41,11 @@ describe("focus ring colour", () => {
 })
 
 describe("contrast icon-button tokens", () => {
-  test("OC-2 dark mode uses a light background and an inverse icon matching the base surface", () => {
-    const tokens = resolveThemeV2(theme).dark
-    expect(tokens["v2-background-bg-icon-button-contrast"]).toBe("var(--v2-grey-400)")
-    expect(tokens["v2-grey-400"]).toBe("#dbdbdbff")
-    expect(tokens["v2-icon-icon-inverse"]).toBe(tokens["v2-background-bg-base"])
-    expect(tokens["v2-grey-1100"]).toBe("#161616ff")
-    expect(tokens["v2-background-bg-contrast"]).toBe("var(--v2-grey-700)")
-    expect(tokens["v2-text-text-contrast"]).toBe("var(--v2-grey-50)")
-  })
-
-  test("OC-2 light mode retains the existing contrast background and foreground", () => {
-    const tokens = resolveThemeV2(theme).light
-    expect(tokens["v2-background-bg-icon-button-contrast"]).toBe("var(--v2-background-bg-contrast)")
-    expect(tokens["v2-background-bg-contrast"]).toBe("var(--v2-grey-1000)")
-    expect(tokens["v2-text-text-contrast"]).toBe("var(--v2-grey-50)")
+  test.each(["light", "dark"] as const)("system blue %s uses the solid button and its foreground", (mode) => {
+    const tokens = resolveThemeV2(theme)[mode]
+    expect(tokens["v2-background-bg-icon-button-contrast"]).toBe(tokens["v2-background-bg-accent"])
+    expect(tokens["v2-background-bg-contrast"]).toBe(tokens["v2-background-bg-accent"])
+    expect(tokens["v2-icon-icon-inverse"]).toBe(tokens["v2-text-text-contrast"])
   })
 
   test.each([false, true])("custom themes without the new token receive a fallback (dark: %s)", (dark) => {
@@ -80,7 +68,7 @@ describe("contrast icon-button tokens", () => {
     )
 
     expect(tokens["v2-background-bg-icon-button-contrast"]).toBe("#dddddd")
-    expect(tokens["v2-background-bg-contrast"]).toBe("var(--v2-grey-700)")
+    expect(tokens["v2-background-bg-contrast"]).toBe("#2997ffff")
   })
 })
 
@@ -114,7 +102,7 @@ describe("input elevation", () => {
   )
 })
 
-describe("bundled non-default themes accessibility and hierarchy", () => {
+describe("bundled themes accessibility and hierarchy", () => {
   test("OC-2 default theme keeps its own v1 surface tokens untouched", () => {
     const resolved = resolveThemeV2(theme)
 
@@ -146,22 +134,20 @@ describe("bundled non-default themes accessibility and hierarchy", () => {
       const bgInverse = color("v2-background-bg-inverse")
 
       expectIconEmphasis(tokens)
-      expect(tokens["background-stronger"], `${file} (${mode}) background-stronger`).toBe(
-        "var(--v2-background-bg-layer-01)",
-      )
+      expect(
+        bundled[mode].overrides?.["background-stronger"]?.toLowerCase(),
+        `${file} (${mode}) background-stronger`,
+      ).toBe(color("v2-background-bg-layer-01").slice(0, 7))
       expect(contrastRatio(color("v2-text-text-base"), bgBase), `${file} (${mode}) text-base`).toBeGreaterThanOrEqual(7)
-      expect(
+      expect(contrastRatio(color("v2-text-text-muted"), bgBase), `${file} (${mode}) text-muted`).toBeGreaterThanOrEqual(
+        4.5,
+      )
+      expect(contrastRatio(color("v2-text-text-faint"), bgBase), `${file} (${mode}) text-faint`).toBeGreaterThanOrEqual(
+        3,
+      )
+      expect(contrastRatio(color("v2-text-text-faint"), bgBase), `${file} (${mode}) faint < muted`).toBeLessThan(
         contrastRatio(color("v2-text-text-muted"), bgBase),
-        `${file} (${mode}) text-muted`,
-      ).toBeGreaterThanOrEqual(4.5)
-      expect(
-        contrastRatio(color("v2-text-text-faint"), bgBase),
-        `${file} (${mode}) text-faint`,
-      ).toBeGreaterThanOrEqual(3)
-      expect(
-        contrastRatio(color("v2-text-text-faint"), bgBase),
-        `${file} (${mode}) faint < muted`,
-      ).toBeLessThan(contrastRatio(color("v2-text-text-muted"), bgBase))
+      )
       expect(
         contrastRatio(color("v2-text-text-accent"), bgBase),
         `${file} (${mode}) text-accent`,

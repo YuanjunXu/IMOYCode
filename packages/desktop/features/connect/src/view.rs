@@ -7,7 +7,7 @@
 use opencode_ui::dialog::{self as ui_dialog, DialogSize};
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::{Pal, kit};
-use rune::{Color, Cx, El, Key, KeyEvent, TextStyle, Transition, Tx, col, el, icon, row, spacer, text};
+use rune::{Cx, El, Key, KeyEvent, TextStyle, Transition, Tx, col, el, icon, row, spacer, text};
 use rune_kit::TextInput;
 use rune_theme_opencode::icons as ic;
 
@@ -402,7 +402,8 @@ fn picker<H: ConnectHost + 'static>(s: &H, open: &Open, p: &Pal) -> El {
         .on_change(|s: &mut H, tx: &mut Tx| clear_active(s, tx))
         .on_key(|s: &mut H, ev, tx| crate::key(s, ev, tx))
         .build(&kit(p))
-        .key("connect-search");
+        .key("connect-search").radius(6.0);
+    let field = opencode_ui::widgets::search_field(p, &open.search, field);
     let groups = groups(s);
     let sections: Vec<El> = groups
         .into_iter()
@@ -489,7 +490,7 @@ fn build_provider_row_shell(p: &Pal, r: &Row, active: bool) -> El {
         .center_y()
         .radius(6.0)
         .focus_inset(p)
-        .fill(if active { p.hover } else { Color::TRANSPARENT })
+        .fill(p.row_fill(active))
         .transition(Transition::none())
         .child(ui::provider_mark(&r.id, p.icon).opacity(if r.disabled { 0.5 } else { 1.0 }))
         .child(text(r.name.clone()).font(BODY).color(ink).shrink().min_w(0.0).truncate());

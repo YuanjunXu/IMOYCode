@@ -14,7 +14,7 @@ use opencode_ui::palette::Pal;
 use opencode_ui::popover::{self as pop, MENU};
 use opencode_ui::style::UI;
 use opencode_ui::virtual_key::with_prefixed_key;
-use rune::{Align, Color, El, Key, KeyEvent, KeyPlatform, Side, TextStyle, Transition, Tx, col, el, icon, row, text};
+use rune::{Align, El, Key, KeyEvent, KeyPlatform, Side, TextStyle, Transition, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 use super::hover::ModelHover;
@@ -351,7 +351,7 @@ fn item<S: PickerHost>(
     let option = id.to_owned();
     let lit = lit == Some(id);
     let mut r = row().key(id).role(role).label(label.to_owned()).h(MENU.row_h).w_full().pl(MENU.pad_l).pr(MENU.pad_r).gap(8.0).center_y().radius(MENU.row_radius)
-        .fill(if lit { p.hover } else { Color::TRANSPARENT })
+        .fill(p.row_fill(lit))
         .transition(Transition::none())
         .on_hover_change(move |s: &mut S, inside, tx: &mut Tx| {
             if super::hover::option_hovered_changes(&s.pickers().hover, &option, inside) {

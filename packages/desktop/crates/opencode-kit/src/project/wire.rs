@@ -31,6 +31,12 @@ pub struct WireProject {
     pub(super) sandboxes: Vec<String>,
 }
 
+impl WireProject {
+    pub fn directory(&self) -> &str {
+        &self.project.directory
+    }
+}
+
 /// Matches `opt_int_of(v: &Value)`: `v.as_i64().or_else(|| v.as_f64().filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as i64))`.
 struct StrictLossyI64(Option<i64>);
 

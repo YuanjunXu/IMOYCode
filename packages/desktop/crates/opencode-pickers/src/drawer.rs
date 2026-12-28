@@ -53,9 +53,9 @@ fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
         .pr(8.0)
         .center_y()
         .radius(6.0)
-        .fill(p.bg_base)
         .elevate(p.raised)
         .child(field);
+    let search = opencode_ui::widgets::search_field(p, &pk.search, search);
     let searching = !s.pickers().search.text.trim().is_empty();
     let selected = s.picker_current(Kind::Model);
     let items: Vec<Item> = s.picker_items().into_iter().filter(|i| i.group != FAVORITES && i.group != RECENT).collect();
@@ -285,8 +285,8 @@ fn menu<S: PickerHost>(s: &S, p: &Pal, kind: Kind) -> El {
                     .radius(4.0)
                     .focusable(true)
                     .focus_inset(p)
-                    .fill(if on { p.pressed } else { rune::Color::TRANSPARENT })
-                    .hover(if on { rune::Color::TRANSPARENT } else { p.hover })
+                    .fill(p.row_fill(on))
+                    .hover(p.row_hover(on))
                     .on_press(move |s: &mut S, tx: &mut Tx| s.choose_picker_tx(&pick, tx))
                     .child(text(item.label.clone()).font(MENU).color(p.text).truncate().grow(1.0).shrink().min_w(0.0))
                     .children(on.then(|| icon(&ic::CHECK, 16.0).color(p.icon_muted).ml(4.0))),

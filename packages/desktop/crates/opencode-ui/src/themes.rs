@@ -1,11 +1,6 @@
-//! Desktop's colour themes (Settings › Appearance › Theme). `assets/themes.json` holds each
-//! of Desktop's theme files resolved as Desktop resolves them (`tools/themes.ts`), so a theme
-//! here paints what it paints there. The default, OpenCode, keeps `assets/theme.json` and
-//! takes only its code colours from there.
-//!
-//! The chosen theme is per thread, like Rune's blend mode: the view reads it through
-//! `palette::pal`, and tests on other threads keep the default.
+//! The base palette comes from `assets/theme.json` and bundled variants from `assets/themes.json`.
 
+pub(crate) mod catalog;
 #[cfg(bundle_themes)]
 mod bundle;
 #[cfg(all(not(target_arch = "wasm32"), not(bundle_themes)))]
@@ -205,7 +200,7 @@ fn is_bundled_impl(id: &str) -> bool {
 static LIST: RwLock<Option<Arc<[Arc<Info>]>>> = RwLock::new(None);
 
 split_fn!(
-    /// Every theme in Desktop's picker order (OpenCode, then the rest by id), then the host's own
+    /// Every theme in Desktop's picker order (system blue first), then the host's own
     /// (system contrast and plugins, registered at run time).
     pub fn all() -> Arc<[Arc<Info>]> => all_impl
 );
@@ -229,7 +224,7 @@ fn overlay_tokens(tokens: [Map<String, Value>; 2]) -> [Map<String, Value>; 2] {
 
 split_fn!(
     /// Adds theme `id` (or replaces the one with that id, keeping its place, so its index stays
-    /// put) with `light` and `dark` tokens laid over OpenCode's own, so a theme may set only the
+    /// put) with `light` and `dark` tokens laid over the default theme, so a theme may set only the
     /// tokens it changes. A change moves [`generation`], so the colours built for the old tokens
     /// go and a hot-reloaded theme repaints at once.
     pub fn register(id: &str, name: &str, tokens: [Map<String, Value>; 2]) => register_impl

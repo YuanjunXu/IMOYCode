@@ -11,6 +11,7 @@ use rune::{
 use rune_theme_opencode::icons as ic;
 use opencode_ui::focus::FocusExt;
 use opencode_ui::tab::TabExt;
+use opencode_ui::widgets::{SHELL_GAP, SHELL_RADIUS};
 use opencode_kit::model::{self, SessionInfo, Transcript};
 use crate::palette::{Elevate as _, Pal, pal};
 use crate::{App, Route, TabStatus};
@@ -19,6 +20,7 @@ use crate::pickers::Kind;
 mod chrome;
 mod composer;
 mod draft;
+mod draft_preview;
 pub(crate) mod draft_location;
 mod header;
 mod header_fit;
@@ -127,6 +129,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     let a11y_active = cx.a11y_active();
     crate::terminal::split::set_a11y_active(s, a11y_active);
     let full_screen = cx.is_full_screen();
+    crate::panels::preview::observe(s, full_screen);
     if let Some(m) = crate::files::split::ready_module(s) { (m.observe_window_full_screen)(s, full_screen); }
     let text_scale = sanitize_system_text_scale(cx.system_text_scale());
     SYSTEM_TEXT_SCALE.with(|slot| slot.set(text_scale));
@@ -145,18 +148,14 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     // Sync pointer state before measuring narrow mode so touch detection reflects this frame.
     let touch = cx.touch_controls();
     session_view::style::set_pointer(cx.hover_none(), touch);
-    // Desktop's `(max-width: 767px)`: desktop reads only `"zoom"` width clamped at 768 pt (zero
-    // height subscription so short desktop windows never rebuild per pixel). Web touch viewports
-    // read Rune's pre-keyboard `unoccluded_viewport_size()` (already in zoomed view points) so
-    // rotated phones (`932×430`) stay narrow; native desktop omits the height check because
-    // Windows leaves `unoccluded_viewport_size()` equal to the live window size, so a docked touch
-    // keyboard shrinking height below 500 pt must not collapse Sidebar layout into narrow mode.
+    // Desktop only tracks width until the sidebar reaches its maximum. Web touch uses the
+    // viewport before the keyboard opens so rotation still switches to the narrow layout.
     let was_narrow = s.layout.narrow.is_narrow();
     let measured = if cfg!(target_arch = "wasm32") && touch {
         let (uw, uh) = cx.unoccluded_viewport_size();
         if uw.is_finite() && uw > 0.0 { s.layout.narrow.measure_viewport(uw, uh, true) } else { was_narrow }
     } else {
-        let width = cx.layout_with("zoom", move |r| r[2].min(crate::narrow::machine::BREAKPOINT));
+        let width = cx.layout_with("zoom", move |r| r[2].min(sidebar::WIDTH_MEASURE_LIMIT));
         #[cfg(target_arch = "wasm32")]
         let desktop_narrow = width.map_or(was_narrow, |w| s.layout.narrow.measure_viewport(w, 0.0, false));
         #[cfg(not(target_arch = "wasm32"))]
@@ -172,7 +171,9 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
         *s.layout.narrow.reading.borrow_mut() = reading;
     }
     // A narrow window keeps top tabs' titlebar row in every layout, its tabs in a drawer.
-    let layout = if narrow { crate::layout_state::TabLayout::Horizontal } else { s.tab_layout() };
+    let layout = if narrow || (cfg!(target_os = "macos") && s.settings_open()) {
+        crate::layout_state::TabLayout::Horizontal
+    } else { s.tab_layout() };
     // A phone's notch, status bar and home indicator (a browser's safe area; zero natively),
     // plus any overlay soft keyboard inset (both raw logical points before `zoom`). Drop bottom
     // safe area while the keyboard resizes the layout viewport (paired with `packages/app/src/runtime/platform/keyboard.ts:17-24`'s visual/layout viewport height check).
@@ -242,7 +243,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
             cx.time_scale(crate::knobs::time_scale(s));
             crate::stories::page(s, p, st)
         }
-        None if s.window.is_settings() => { clear_rendered_dock(s); settings_window::shell(s, cx) }
+        None if s.window.is_settings() => { clear_rendered_dock(s); settings_window::shell(s, p, cx, zoom) }
         None if crate::servers::connect_screen::should_show(s) => { clear_rendered_dock(s); crate::servers::connect_screen::view(s, p, cx) }
         None => {
             let perf_spans = crate::shell::perf::active_span_handle(s);
@@ -396,7 +397,7 @@ pub(crate) fn root_document_active(s: &App) -> bool {
 /// occluded by inline Settings at `:381`, a standalone Settings window, a narrow mobile panel tab,
 /// or a held tab transition).
 pub(crate) fn session_timeline_visible(s: &App) -> bool {
-    if s.window.is_settings() || s.settings_open() {
+    if s.window.is_settings() || s.settings_open() || crate::panels::preview::active(s) {
         return false;
     }
     let Route::Session { id, .. } = &*s.route else {
@@ -415,12 +416,16 @@ fn clear_rendered_dock(s: &App) {
 
 fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     cx.time_scale(crate::knobs::time_scale(s));
+    if crate::panels::preview::active(s) {
+        clear_rendered_dock(s);
+        return regions::fullscreen_preview(s, p, cx);
+    }
     let w = sidebar::effective_w(s);
     let sidebar_drag = *s.gestures.sidebar_drag;
     let sidebar_dragging = matches!(sidebar_drag, sidebar::Resize::Dragging(_));
     let side_tabs = s.shows_sidebar();
     // A narrow window's panel runs edge to edge, 1 pt clear for its outline (`--shell-inline-inset`).
-    let inset = if s.narrow() { 1.0 } else { 8.0 };
+    let inset = if s.narrow() { 1.0 } else { SHELL_GAP };
     let open = *s.sidebar_open && side_tabs;
     // The side region's width comes from the row's while it's open or sliding shut (it keeps the
     // last as the far end of a close's travel); shut, nothing reads it, so a resize runs no view.
@@ -435,6 +440,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     // Keep `narrow` in `app()` on `zoom` so opening `window.right` near the breakpoint never oscillates.
     let bottom_needs_w = bottom_candidate && (crate::panels::view::bottom_dock_active(s) || sidebar::docked_flight(s));
     let side_mounted = s.side_mounted();
+    let preview = draft_preview::visible(s) && !covered;
     // Reuse the cached `window-main` width during a pure chat-divider drag (no sidebar drag,
     // server cover, or right-edge slot) to avoid registering an unquantized `window-main` layout read.
     let chat_drag_cached = (side_mounted
@@ -446,7 +452,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     .filter(|cached| cached.is_finite() && *cached > 0.0);
     let measured_w = if let Some(cached) = chat_drag_cached {
         cached
-    } else if side_mounted || bottom_needs_w || covered || sidebar_dragging || window_slots::has_right_edge(s) {
+    } else if side_mounted || preview || bottom_needs_w || covered || sidebar_dragging || window_slots::has_right_edge(s) {
         let measured = cx
             .layout_with("window-main", |r| r[2])
             .or_else(|| cx.layout_with("zoom", |r| r[2]))
@@ -458,7 +464,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     } else {
         0.0
     };
-    let win_w = if side_mounted { measured_w } else { 0.0 };
+    let win_w = if side_mounted || preview { measured_w } else { 0.0 };
     let home_needs_panel = s.home_shown();
     let need_panel_sz = home_needs_panel
         || (!s.settings_open() && matches!(*s.route, Route::Draft(_) | Route::Automations))
@@ -509,23 +515,25 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
         _ => s.sidebar_shown_w(),
     };
     let main = [main_x, chrome().main_top()];
-    // `session/screen.tsx`'s frame: bg-base, 10 pt corners, `--v2-elevation-raised`. Its edge rides
-    // the side region's flight by layout in Desktop too, on whole device pixels. Under a phone's
-    // side insets the frame reaches the screen's edge and the page (`panel`) sits inside them.
+    let panel_left = if open { crate::panels::width::PANE_GAP } else { sb.panel_inset_x };
+    let panel_right = if preview || (!s.settings_open() && s.side_open()) { crate::panels::width::PANE_GAP } else { sb.panel_inset_x };
+    // 设置的侧栏和正文分别绘制边框，外层仅保留窗口边距。
     let sw = opencode_ui::style::settled_software();
     let surface = |frame: El| {
-        let frame = frame.grow(1.0).shrink().min_w(0.0).min_h(0.0).ml(sb.panel_inset_x).mt(chrome().top()).mr(sb.panel_inset_x).mb(sb.panel_mb)
-            .fill(p.bg_base).elevate(p.raised);
-        let frame = if sb.narrow_bleed_x { frame.corners([10.0, 10.0, 0.0, 0.0]) } else { frame.radius(10.0) };
+        let frame = frame.grow(1.0).shrink().min_w(0.0).min_h(0.0).ml(panel_left).mt(chrome().top()).mr(panel_right).mb(sb.panel_mb);
+        if s.settings_open() { return frame; }
+        let frame = frame.fill(p.bg_base).border(1.0, p.border).border_layout();
+        let frame = if sb.narrow_bleed_x { frame.corners([10.0, 10.0, 0.0, 0.0]) } else { frame.radius(SHELL_RADIUS) };
         if sw {
             let frame = frame.motion(Spring::NONE).motion_snaps();
             if switching { frame.raise() } else { frame }
         } else if switching { frame.motion(GLIDE).raise() } else { frame.motion(crate::panels::view::SIDE_SPRING).motion_snaps() }
     };
-    let top_r = if !s.narrow() && !s.settings_open() && session::pose::timeline_owns_pose(s).is_some() { 0.0 } else { 10.0 };
+    let radius = if s.narrow() { 10.0 } else { SHELL_RADIUS };
+    let top_r = if !s.narrow() && !s.settings_open() && session::pose::timeline_owns_pose(s).is_some() { 0.0 } else { radius };
     let bottom_switcher_shown = chrome().bottom && kb <= 0.0 && !kb_resizes;
-    let drop_bot_r = if sb.narrow_bleed_x { 0.0 } else { 10.0 };
-    let bot_r = if sb.narrow_bleed_x || (!bottom_switcher_shown && crate::surfaces::files::narrow_owns_pose(s)) { 0.0 } else { 10.0 };
+    let drop_bot_r = if sb.narrow_bleed_x { 0.0 } else { radius };
+    let bot_r = if sb.narrow_bleed_x || (!bottom_switcher_shown && crate::surfaces::files::narrow_owns_pose(s)) { 0.0 } else { radius };
     // On wide desktop `Route::Session` with no bottom panel/dock or debug bar touching the outer
     // 10 pt bottom corners, the centered composer dock sits inset on `p.bg_base` inside `surface`'s
     // rounded frame; using axis-aligned `clip_soft(0.0)` avoids a full-panel rounded-clip render pass.
@@ -546,7 +554,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     } else {
         panel_body
     };
-    let panel_body = if panel_soft_clip {
+    let panel_body = if panel_soft_clip || s.settings_open() {
         panel_body.clip_soft(0.0)
     } else {
         panel_body.clip_corners([top_r, top_r, bot_r, bot_r])
@@ -569,7 +577,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
             Route::Session { id, .. } => session_page(s, p, id),
             Route::Draft(_) => draft_region(s, p, panel_sz),
         } });
-    let drop_overlay = crate::dropzone::overlay(s, p, panel_sz).clip_corners([10.0, 10.0, drop_bot_r, drop_bot_r]);
+    let drop_overlay = crate::dropzone::overlay(s, p, panel_sz).clip_corners([radius, radius, drop_bot_r, drop_bot_r]);
     let page = col()
         .key("panel")
         .role("main")
@@ -592,7 +600,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     // `window-main` and `plugin-window-right` (keeping native caption buttons on the true top-right
     // edge without reserving dead space mid-window).
     let root = if root_document_active(s) { row().key("window") } else { row().key("window").role("window") }.w_full().h_full();
-    let mut root = root
+    let root = root
         // The hover peek's zones only listen for the pointer, which reaches them under anything:
         // under the sidebar and the page, a right-click lands on the row under the pointer
         // rather than on them, and its menu opens.
@@ -609,20 +617,8 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
                 bottom_spacer = bottom_spacer.live_height(&side.live_size.bottom_reserve_h);
             }
             col().key("main-content").grow(1.0).min_w(0.0).h_full().paint_contained(main).child(panel).child(bottom_spacer)
-        })
-        // Toggle review is pinned at the header's trailing edge and painted via `paint_order(1)`;
-        // placing it after `main-content` keeps it out of Tab order ahead of left-side header
-        // controls while leaving layout, stacking, and scroll-bar hover targeting unchanged.
-        .children(crate::panels::view::side_toggle(s, p).map(|toggle| {
-            let toggle = match s.active_session_id() {
-                Some(id) if !crate::panels::view::toggle_in_strip(s) => {
-                    rune_kit::ScrollBar::scroll_bar_hover(toggle, &format!("scroll-{id}"))
-                }
-                _ => toggle,
-            };
-            toggle.paint_order(1).paint_contained(main)
-        }))
-        .child(crate::panels::view::side_region(s, p, win_w, bottom_reserve, main, cx));
+        });
+    let mut root = regions::with_preview(s, p, cx, root, win_w, bottom_reserve, main);
     let live_main_w = open && sidebar_dragging && measured_w > 0.0;
     if let Some(dock) = dock {
         // Keep pin/motion/paint_contained on a thin wrapper so `bottom-dock`'s `region_with`

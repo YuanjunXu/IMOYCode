@@ -219,7 +219,7 @@ fn dialog_inner(s: &dyn dialog_ops::DialogOps, p: &Pal, has_flyout: bool) -> El 
             .shrink()
             .min_h(0.0)
             .clip_rounded(LIST.radius())
-            .child(pop::search_row(p, "picker-search-row", search_slot, trailing))
+            .child(pop::search_row(p, &pk.search, "picker-search-row", search_slot, trailing))
             .child(s.list(p)),
     )
 }

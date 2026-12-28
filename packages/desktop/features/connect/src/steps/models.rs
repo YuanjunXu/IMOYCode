@@ -209,7 +209,7 @@ pub fn models_key(host: &mut dyn ConnectHost, ev: &KeyEvent, tx: &mut Tx) -> boo
 
 fn build_model_row<H: ConnectHost + 'static>(p: &Pal, model: &Model, lit: bool, span: Option<Range<usize>>) -> El {
     let name_el = match span {
-        Some(span) => rich(model.name.to_string(), vec![Span::new(span.start, span.end).color(p.accent)]),
+        Some(span) => rich(model.name.to_string(), vec![Span::new(span.start, span.end).color(p.row_ink(lit, p.accent))]),
         None => text(model.name.to_string()),
     };
     let pick_key: Rc<str> = Rc::from(model.key.as_ref());
@@ -225,7 +225,7 @@ fn build_model_row<H: ConnectHost + 'static>(p: &Pal, model: &Model, lit: bool, 
         .pr(LIST.pad_r)
         .center_y()
         .radius(LIST.row_radius)
-        .fill(if lit { p.hover } else { rune::Color::TRANSPARENT })
+        .fill(p.row_fill(lit))
         .on_pointer_move_local(move |s: &mut H, ev: PointerEvent, tx: &mut Tx| set_active_on_hover(s, &hover_key, ev, tx))
         .on_press(move |s: &mut H, tx: &mut Tx| confirm_model(s, &pick_key, tx))
         .child(name_el.key("label").font(UI).color(p.text).shrink().min_w(0.0).truncate())
@@ -338,6 +338,6 @@ fn view_inner(s: &dyn ConnectHost, open: &Open, p: &Pal, (id, provider_name): (&
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .child(pop::search_row(p, "connect-models-search-row", field, trailing))
+        .child(pop::search_row(p, &open.search, "connect-models-search-row", field, trailing))
         .child(results)
 }

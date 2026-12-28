@@ -8,8 +8,9 @@ use crate::App;
 use crate::palette::Pal;
 use crate::stories::{Trigger, replay};
 
-pub const VARIANTS: &[(&str, usize)] = &[("OpenCode", 0), ("Tokyonight", 1), ("Catppuccin", 2), ("Dracula", 3), ("Nord", 4)];
-const THEMES: [&str; 5] = [crate::themes::DEFAULT, "tokyonight", "catppuccin", "dracula", "nord"];
+pub const VARIANTS: &[(&str, usize)] = &[
+    ("系统蓝", 0), ("靛紫", 1), ("绿色", 2), ("橙色", 3), ("红色", 4), ("石墨色", 5), ("奶油", 6),
+];
 
 pub const KEYS: &[Trigger] = &[
     replay(open),
@@ -30,7 +31,8 @@ pub const KEYS: &[Trigger] = &[
 
 fn open(s: &mut App, _: &mut Play<App>) {
     crate::appearance::custom_themes::ensure_initial_loaded(s);
-    s.settings.theme = THEMES[s.fixture_run.variant.min(THEMES.len() - 1)].into();
+    let themes = crate::themes::all();
+    s.settings.theme = themes.get(*s.fixture_run.variant).unwrap_or(&themes[0]).id.clone();
 }
 
 fn next(s: &mut App, tx: &mut Tx) {

@@ -31,11 +31,6 @@ pub(super) struct Place {
     pub moved: bool,
 }
 
-/// A picked tab's neutral wash colour.
-pub(super) fn pick_fill(p: &Pal) -> Color {
-    p.text.alpha(if p.dark { 0.045 } else { 0.032 })
-}
-
 /// The ring on a picked pill: today's strong hairline.
 pub(super) fn pill_ring(p: &Pal, picked: bool) -> Color {
     if !picked {
@@ -73,7 +68,7 @@ pub(super) fn tab_body(
         .w_full()
         .h(row_h)
         .radius(6.0)
-        .fill(p.bg_deep)
+        .fill(p.bg_base)
         .hover(hover_bg)
         .hover_group_focus()
         .child(tab)

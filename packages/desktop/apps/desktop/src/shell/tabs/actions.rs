@@ -491,7 +491,7 @@ impl App {
         // Official's `LocationProvider` (`workspaces/location.tsx:63-64`) resolves the draft's
         // directory on mount, bumping the project's `time.active` above untouched projects.
         if let Some(pid) = self.project_at(&dir).map(|p| p.id.clone()) {
-            self.touch_project(&pid);
+            self.note_project_activity(&pid);
         }
         self.composer.focused = self.fixture_run.stage.is_none()
             && !crate::location_missing::replaces_composer(self)
@@ -609,9 +609,7 @@ impl App {
                 Some(next) => self.select_tab(&next, tx),
                 None => {
                     self.close_picker(false);
-                    self.open_home(tx);
-                    // Desktop leaves nothing focused on Home after its last tab (`fn-key-tab.close`),
-                    // where the closed page's focus would fall to New session.
+                    self.go_home(tx);
                     tx.blur();
                 }
             }

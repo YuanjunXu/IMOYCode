@@ -10,7 +10,7 @@ named_enum! {
     NavMode {
         Tabs => "tabs", "navigation.setting.mode.tabs",
         Sessions => "sessions", "rune.navigation.mode.sidebar",
-    } default Tabs
+    } default Sessions
 }
 
 named_enum! {
@@ -23,14 +23,14 @@ named_enum! {
 }
 
 named_enum! {
-    /// Persisted `groupBy`; legacy `"manual"` maps to `None` (`settings/model.tsx:416`).
+    /// 主列表的对话分组方式。
     GroupBy {
         None => "none", "navigation.setting.groupBy.none",
         Status => "status", "navigation.setting.groupBy.status",
         Project => "project", "navigation.setting.groupBy.project",
         Server => "server", "navigation.setting.groupBy.server",
         Date => "date", "navigation.setting.groupBy.date",
-    } default None
+    } default Project
 }
 
 impl GroupBy {
@@ -133,13 +133,13 @@ pub struct NavigationSettings {
     pub running_at_bottom: bool,
 }
 
-/// Desktop defaults to Tabs, matching `TabLayout::Horizontal`; the Sidebar defaults to Recent.
+/// 主列表默认按项目分组，项目内按最近活动排序。
 impl Default for NavigationSettings {
     fn default() -> Self {
         Self {
-            mode: NavMode::Tabs,
+            mode: NavMode::Sessions,
             sidebar_sort: SidebarSort::Recent,
-            group_by: GroupBy::None,
+            group_by: GroupBy::default(),
             manual_group_by: ManualGroupBy::None,
             row_details: RowDetails::Compact,
             row_layout: None,
@@ -208,6 +208,7 @@ impl NavigationSettings {
     pub fn to_json(&self) -> Value {
         let actions: Vec<&str> = normalize_row_actions(&self.row_actions).into_iter().map(RowAction::name).collect();
         let mut obj = json!({
+            "layoutVersion": 3,
             "mode": self.mode.name(),
             "sidebarSort": self.sidebar_sort.name(),
             "groupBy": self.group_by.name(),
@@ -240,10 +241,18 @@ impl NavigationSettings {
             .unwrap_or(d.row_actions);
         // Side tabs were Tabs at the side; they're now the Sidebar sorted by Manual.
         let side_tabs = v["mode"].as_str() == Some("tabs") && v["tabPosition"].as_str() == Some("side");
+        let version = v["layoutVersion"].as_u64().unwrap_or(0);
         Self {
-            mode: if side_tabs { NavMode::Sessions } else { NavMode::parse(v["mode"].as_str()) },
+            mode: if side_tabs || version < 2 {
+                NavMode::Sessions
+            } else {
+                NavMode::parse(v["mode"].as_str())
+            },
             sidebar_sort: if side_tabs { SidebarSort::Manual } else { SidebarSort::parse(v["sidebarSort"].as_str()) },
-            group_by: GroupBy::parse(v["groupBy"].as_str()),
+            group_by: match v["groupBy"].as_str() {
+                Some("none") if version < 3 => GroupBy::Project,
+                value => GroupBy::parse(value),
+            },
             manual_group_by: ManualGroupBy::parse(v["manualGroupBy"].as_str()),
             row_details: RowDetails::parse(v["rowDetails"].as_str()),
             show_project: v["showProject"].as_bool().unwrap_or(d.show_project),

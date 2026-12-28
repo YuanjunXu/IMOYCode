@@ -137,6 +137,7 @@ pub struct NavSession {
     pub request_since: Option<i64>,
     pub run_since: Option<i64>,
     pub activity: i64,
+    pub recent_only: bool,
     pub archived: bool,
     pub hidden: bool,
     pub hidden_at: Option<i64>,
@@ -162,6 +163,7 @@ impl Clone for NavSession {
             request_since: self.request_since,
             run_since: self.run_since,
             activity: self.activity,
+            recent_only: self.recent_only,
             archived: self.archived,
             hidden: self.hidden,
             hidden_at: self.hidden_at,
@@ -178,8 +180,7 @@ pub struct NavDraft {
     pub uid: Box<str>,
     pub id: Box<str>,
     pub server: ServerKey,
-    pub project_id: Option<Box<str>>,
-    pub preview: Box<str>,
+    pub project_section: Option<Box<str>>,
     pub updated: i64,
 }
 
@@ -194,7 +195,7 @@ pub struct NavServer {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NavProject {
-    pub server: ServerKey,
+    pub directory: Rc<str>,
     pub id: Rc<str>,
     pub name: Rc<str>,
 }
@@ -218,7 +219,8 @@ pub struct ViewInput {
     pub selected: Option<String>,
     pub now: i64,
     pub servers: SharedSlice<NavServer>,
-    pub projects: Rc<[NavProject]>,
+    pub project_server: ServerKey,
+    pub used_projects: Rc<[NavProject]>,
     pub collapsed: Rc<HashSet<String>>,
     pub subagents: Rc<HashMap<String, SubagentView>>,
     pub user_sections: Rc<[UserSection]>,
@@ -239,7 +241,8 @@ impl ViewInput {
         self.now == other.now
             && self.selected == other.selected
             && self.sessions.len() == other.sessions.len()
-            && Rc::ptr_eq(&self.projects, &other.projects)
+            && self.project_server == other.project_server
+            && Rc::ptr_eq(&self.used_projects, &other.used_projects)
             && (self.pins.ptr_eq(&other.pins) || self.pins == other.pins)
             && (self.drafts.ptr_eq(&other.drafts) || self.drafts == other.drafts)
             && (self.servers.ptr_eq(&other.servers) || self.servers == other.servers)
@@ -260,6 +263,7 @@ pub enum SectionKind {
     User,
     Group,
     Main,
+    Recent,
     Working,
     /// Every hidden session, folded at the bottom of Sort: Recent.
     Hidden,
@@ -303,7 +307,7 @@ impl DateSection {
 pub enum SectionHeading {
     Status(StatusBucket),
     Date(DateSection),
-    Project { server: Option<ServerKey>, project_id: Option<String>, name: String, shelf: Option<RunningLink> },
+    Project { server: Option<ServerKey>, project_id: Option<String>, directory: Option<String>, name: String, shelf: Option<RunningLink> },
     Server { name: String },
     /// A person's own section (`tabs::sections`), drawn with side tabs' header.
     User { id: String, name: String },
@@ -510,6 +514,8 @@ pub struct Section {
     /// Whether its header folds it: every headed section but Group by Date's Today.
     pub collapsible: bool,
     pub collapsed: bool,
+    /// 折叠前的对话和草稿总数。
+    pub entry_count: usize,
     pub rows: Vec<Row>,
     pub hidden_mark: Option<HiddenMark>,
     /// All sessions hidden while this section is collapsed (any status: Idle/Unread/Failed/Working/Approval/Question).
@@ -523,6 +529,8 @@ pub struct Section {
 
 pub struct ListView {
     pub sections: Vec<Rc<Section>>,
+    /// 跨项目快捷入口，不重复加入主列表的键盘切换顺序。
+    pub recent: Rc<Section>,
     pub order: Rc<[String]>,
     pub empty: bool,
     /// Precomputed virtualized lines and layout version when Working renders inline.

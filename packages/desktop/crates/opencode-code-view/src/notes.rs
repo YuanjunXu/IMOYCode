@@ -292,17 +292,17 @@ pub(crate) fn plus_button_shell_impl(p: &Pal, cell_w: f32, label: &str) -> El {
         .size(20.0, 20.0)
         .radius(6.0)
         .center()
-        .fill(p.interactive);
+        .fill(p.bg_accent);
     shadow_xs(p.dark)
         .into_iter()
         .rev()
         .fold(button, El::box_shadow)
         .group_opacity(0.0, 1.0)
-        .child(icon(&PLUS, 12.0).color(rune::Color::WHITE))
+        .child(icon(&PLUS, 12.0).color(p.icon_contrast))
 }
 
 /// The gutter's `+` for a line's number cell `cell_w` wide: 20 square, its left edge 10 past
-/// the cell's right one, on `--icon-interactive-base` with `--shadow-xs`, shown while the cell's
+/// the cell's right one, on the accent background with `--shadow-xs`, shown while the cell's
 /// row is under the pointer.
 pub fn plus_button<S: 'static>(p: &Pal, cell_w: f32, label: &str, on: impl Fn(&mut S, &mut Tx) + 'static) -> El {
     plus_button_shell(p, cell_w, label).on_press(move |s: &mut S, tx: &mut Tx| {

@@ -1,16 +1,12 @@
-//! The sidebar's shared section header and row-tone helpers: `Sessions` header (`list_header`),
-//! section headings (Recent's `navigation/list/section.rs` and
-//! Manual's `sections/header.rs`), and the project-group badge slot.
+//! Shared sidebar section headings and row styles.
 
 use super::*;
 
-/// Uniform 13 pt / 440 UI type shared across top nav, `Sessions`, section/project headers, and
-/// session rows (`UI` from `opencode-ui`).
 pub(crate) const LABEL: TextStyle = UI;
 pub(crate) const H: f32 = 28.0;
-pub(crate) const RADIUS: f32 = 6.0;
+pub(crate) const RADIUS: f32 = 9.0;
 /// Whitespace separating global nav actions from `Sessions` (wider than `GROUP_GAP`).
-pub(crate) const NAV_GAP: f32 = 20.0;
+pub(crate) const NAV_GAP: f32 = 14.0;
 /// Space below `list_header` (`Sessions` / `Projects`), matching `ROW_GAP` and Recent's
 /// `Projects` header gap so Manual and Recent lay out identically.
 pub(crate) const LIST_HEADER_GAP: f32 = 3.0;
@@ -36,20 +32,16 @@ pub(crate) fn row_font(_p: &Pal, _active: bool) -> TextStyle {
     UI
 }
 
-/// Strictly two resting session inks: `p.muted` for inactive rows (idle, working, unread),
-/// `p.text` for the active row (and pointer hover).
 pub(crate) fn row_ink(p: &Pal, active: bool) -> Color {
-    if active { p.text } else { p.muted }
+    p.row_ink(active, p.muted)
 }
 
-/// Heading ink on `p.bg_deep`: `p.faint` in dark mode (`5.07:1`), darkened toward `p.muted` in
-/// light mode when `p.faint` (`#808080`, `3.78:1`) falls below WCAG AA (`4.5:1`), yielding
-/// `#737373` (`4.54:1`) on the default light theme while staying hue-true on tinted light themes.
+/// Darken faint headings only when the sidebar background needs more contrast.
 pub(crate) fn heading_ink(p: &Pal) -> Color {
     if p.dark || p.forced {
         return p.faint;
     }
-    let target = (p.bg_deep.luminance() + 0.05) / 4.55 - 0.05;
+    let target = (p.bg_base.luminance() + 0.05) / 4.55 - 0.05;
     let l_faint = p.faint.luminance();
     let l_muted = p.muted.luminance();
     if l_faint <= target || l_muted >= l_faint {
@@ -61,6 +53,16 @@ pub(crate) fn heading_ink(p: &Pal) -> Color {
         g: p.faint.g + (p.muted.g - p.faint.g) * t,
         b: p.faint.b + (p.muted.b - p.faint.b) * t,
         a: p.faint.a,
+    }
+}
+
+/// 未指定图标或颜色时，保留菜单的文件夹图标。
+pub(crate) fn project_icon(s: &App, p: &Pal, project: Option<&model::Project>, folder_ink: Color) -> El {
+    match project {
+        Some(pr) if !pr.icon.color.is_empty() || pr.icon.source(&pr.id).is_some() => {
+            crate::icons::badge(s, p, Some(pr), &pr.name)
+        }
+        _ => icon(&ic::FOLDER, 16.0).color(folder_ink),
     }
 }
 
@@ -121,31 +123,22 @@ pub(crate) fn end(s: &App, p: &Pal, head: El, end: El, marked: bool, options: bo
     (head.children(lead_end).children(options).children(trail_end), pad_end)
 }
 
-/// The list's own header (Manual sort, and Recent when no section header is present): quiet
-/// `Sessions` (or `Projects` when grouped by Project) landmark with the List options button,
-/// on the rows' status column (2 pt from the end), below the pins and above the sections.
-pub(crate) fn list_header(s: &App, p: &Pal) -> El {
-    let nav = &s.settings.new_navigation;
-    let by_project = if nav.recent_list() {
-        nav.group_by == opencode_feature_settings::new_navigation::GroupBy::Project
-    } else {
-        nav.manual_group_by == opencode_feature_settings::new_navigation::ManualGroupBy::Project
-    };
-    let title = if by_project {
-        opencode_i18n::t!("home.projects")
-    } else {
-        opencode_i18n::t!("navigation.view.sessions")
-    };
+/// 对话列表滚动时，搜索和列表设置保留在标题栏。
+pub(crate) fn list_header(s: &App, p: &Pal, main: Option<El>) -> El {
+    let title = main.unwrap_or_else(|| {
+        row().w_full().h(H).pl(PAD_START).center_y()
+            .child(label(opencode_i18n::t!("navigation.view.sessions").to_owned(), heading_ink(p), false))
+    });
     row()
         .key("list-header")
         .w_full()
         .h(H)
+        .mt(NAV_GAP)
         .mb(LIST_HEADER_GAP)
-        .pl(PAD_START)
         .pr(2.0)
         .center_y()
-        .child(label(title.to_owned(), heading_ink(p), false))
-        .child(el().grow(1.0))
+        .child(el().grow(1.0).min_w(0.0).h(H).child(title))
+        .child(super::main_menu::search(s, p))
         .child(crate::shell::navigation::customize::button(s, p))
 }
 

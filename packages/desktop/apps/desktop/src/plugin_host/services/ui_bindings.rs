@@ -384,15 +384,8 @@ impl svc_bindings::layout::Service for LayoutHost {
     fn region_open(&self, _ctx: &mut HostCtx<'_>, session_id: Option<String>) -> JsResult<bool> {
         cx::read(Dep::Browser);
         with_app("Layout.RegionOpen", |app| {
-            let session = session_id.as_deref().or(app.active_session_id()).unwrap_or_default();
-            let open = app
-                .kernel
-                .slots
-                .get(&crate::panels::SIDE)
-                .sessions
-                .get(app.panel_root(session))
-                .is_some_and(|st| st.visibility.open());
-            Ok(open)
+            let sid = session_id.as_deref().or(app.active_session_id());
+            Ok(sid.is_some_and(|sid| !sid.is_empty() && crate::panels::state::session_side_open(app, sid)))
         })
     }
 

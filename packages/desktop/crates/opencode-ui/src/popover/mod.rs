@@ -165,7 +165,7 @@ impl List {
 
 /// The lit row's fill, whether the pointer or the arrow keys lit it.
 pub fn lit(p: &Pal, on: bool) -> Color {
-    if on { p.row_active } else { Color::TRANSPARENT }
+    p.row_fill(on)
 }
 
 /// The surface: fill, Desktop's floating elevation (`menu-v2`'s `box-shadow`) and corners. It takes presses on its own
@@ -261,15 +261,15 @@ pub fn search_field(p: &Pal, key: &str, edit: &TextEdit, placeholder: &str) -> E
 /// it, where the model names do; `trailing` ([`search_button`]s) 8 pt after the query and 4 pt
 /// apart, the last 2 pt from the field's end (`text-input.css` `text-input-v2-trailing`). The
 /// hairline runs across the whole surface, 6 pt under the field.
-pub fn search_row(p: &Pal, key: &str, field: El, trailing: Vec<El>) -> El {
+pub fn search_row(p: &Pal, edit: &TextEdit, key: &str, field: El, trailing: Vec<El>) -> El {
     let value = row().key("search-value").grow(1.0).shrink().min_w(0.0).h_full().gap(6.0).center_y()
         .child(row().key("search-glass").w(24.0).pl(8.0).h_full().center_y().child(icon(&ic::MAGNIFYING_GLASS, SLOT).color(p.icon_muted)))
         .child(field);
-    let field = row().key("search").h(SEARCH_H).w_full().pr(2.0).gap(8.0).center_y()
+    let field = row().key("search").h(SEARCH_H).radius(6.0).w_full().pr(2.0).gap(8.0).center_y()
         .child(value)
         .children((!trailing.is_empty()).then(|| row().key("search-trailing").gap(4.0).center_y().children(trailing)));
     col().key(key.to_owned()).w_full().pt(LIST.inset).gap(LIST.inset)
-        .child(row().w_full().px(LIST.inset).child(field))
+        .child(row().w_full().px(LIST.inset).child(crate::widgets::search_field(p, edit, field)))
         // A 1 pt box drawn at half its height (`transform: scaleY(0.5)`), `border-base`
         // (`select-dialog.css:54-58`).
         .child(rune::hairline(p.border).key("search-rule").w_full())
@@ -437,7 +437,7 @@ fn finish_option_row(p: &Pal, look: Look, r: El, o: Opt) -> El {
         row().key("words").grow(1.0).shrink().min_w(0.0).gap(look.gap).center_y().child(split).children(o.after)
     } else {
         let label = match o.mark.filter(|r| r.end <= o.label.len() && o.label.is_char_boundary(r.start) && o.label.is_char_boundary(r.end)) {
-            Some(r) => rich(o.label, vec![Span::new(r.start, r.end).color(p.accent)]),
+            Some(r) => rich(o.label, vec![Span::new(r.start, r.end).color(p.row_ink(o.active, p.accent))]),
             None => text(o.label),
         };
         row().key("words").grow(1.0).shrink().min_w(0.0).gap(look.gap).center_y()
@@ -530,8 +530,9 @@ pub fn composer_search_shell(p: &Pal, edit: &TextEdit, label: &str, placeholder:
 }
 
 /// Wraps a composer suggestion search field in its 28 pt padded row.
-pub fn composer_search_row(field: El) -> El {
-    row().key("suggest-search").h(SEARCH_H).w_full().px(8.0).center_y().child(field)
+pub fn composer_search_row(p: &Pal, edit: &TextEdit, field: El) -> El {
+    let row = row().key("suggest-search").h(SEARCH_H).w_full().px(8.0).center_y().radius(6.0).child(field);
+    crate::widgets::search_field(p, edit, row)
 }
 
 /// Surface and active-row presentation for [`composer_popup_with`].
@@ -540,7 +541,7 @@ pub enum ComposerPopupStyle {
     /// Standard [`LIST`] popover surface (`layer1`, floating elevation, 12 pt corners, `row_active`).
     ListSurface,
     /// `rounded-xl bg-v2-background-bg-base p-1.5 shadow-[var(--v2-elevation-raised)]`, raised to
-    /// `--v2-background-bg-layer-01` in dark mode (`editor.css:84-92`): 10 pt corners and `hover`.
+    /// `--v2-background-bg-layer-01` in dark mode (`editor.css:84-92`): 10 pt corners.
     ComposerRaised,
 }
 
@@ -595,19 +596,18 @@ pub fn composer_popup_with<'a, H: 'static>(
     hover: impl Fn(&mut H, &str, &mut Tx) + 'static,
     pick: impl Fn(&mut H, &str, &mut Tx) + 'static,
 ) -> El {
-    let style = spec.style;
     let (hover, pick): (ComposerPopupCb<H>, ComposerPopupCb<H>) = (Rc::new(hover), Rc::new(pick));
     composer_popup_inner(p, spec, count, &mut |idx, in_window, row_h| {
         let active = is_active(idx);
         if !active && !in_window { return None; }
-        Some(composer_popup_row(p, style, row_h, row(idx), active, &hover, &pick))
+        Some(composer_popup_row(p, row_h, row(idx), active, &hover, &pick))
     })
     .on_press(|_: &mut H| {})
 }
 
 #[inline(never)]
 fn composer_popup_row_shell(
-    p: &Pal, style: ComposerPopupStyle, row_h: f32, r: ComposerPopupRowRef<'_>, is_active: bool,
+    p: &Pal, row_h: f32, r: ComposerPopupRowRef<'_>, is_active: bool,
 ) -> El {
     let label = if r.label.contains(['\n', '\r', '\x0B', '\x0C', '\u{0085}', '\u{2028}', '\u{2029}']) {
         rune::text::collapse_whitespace(&r.label).into_owned()
@@ -631,10 +631,7 @@ fn composer_popup_row_shell(
             crate::keycap::chord(p, caps, crate::keycap::Size::Sm, tone).key("keys")
         }),
     };
-    let fill = match style {
-        ComposerPopupStyle::ListSurface => lit(p, is_active),
-        ComposerPopupStyle::ComposerRaised => if is_active { p.hover } else { Color::TRANSPARENT },
-    };
+    let fill = p.row_fill(is_active);
     row()
         .key(r.key.into_owned()).role("option").label(r.label.into_owned()).focus_selected(is_active).preserve_focus_on_press(true)
         // Rows reorder as search results arrive; they land in place rather than sliding.
@@ -645,13 +642,13 @@ fn composer_popup_row_shell(
 
 #[inline(never)]
 fn composer_popup_row<H: 'static>(
-    p: &Pal, style: ComposerPopupStyle, row_h: f32, r: ComposerPopupRowRef<'_>,
+    p: &Pal, row_h: f32, r: ComposerPopupRowRef<'_>,
     is_active: bool, hover: &ComposerPopupCb<H>, pick: &ComposerPopupCb<H>,
 ) -> El {
     let id_hover: Rc<str> = Rc::from(r.id);
     let id_press = Rc::clone(&id_hover);
     let (hover, press) = (Rc::clone(hover), Rc::clone(pick));
-    composer_popup_row_shell(p, style, row_h, r, is_active)
+    composer_popup_row_shell(p, row_h, r, is_active)
         // Pointer move highlights immediately (`onPointerMove`); not `on_hover` which animates fill.
         .on_pointer_move_local(move |s: &mut H, _, tx: &mut Tx| hover(s, &id_hover, tx))
         // Picks on release over the row it went down on (`editor.tsx:1388`, `onClick`); VoiceOver too.

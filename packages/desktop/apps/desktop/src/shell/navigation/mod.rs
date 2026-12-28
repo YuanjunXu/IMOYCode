@@ -50,7 +50,7 @@ struct NavInputStamp {
     tabs: CellVer,
     settings: CellVer,
     checkout: CellVer,
-    project_closed: CellVer,
+    project_membership: (CellVer, CellVer),
     new_nav: CellVer,
     pins: CellVer,
     sections: CellVer,
@@ -150,59 +150,9 @@ pub struct NavState {
     pub(crate) reply_prune_stamp: std::cell::Cell<Option<ReplyPruneStamp>>,
     pub(crate) session_cache: std::cell::RefCell<source::SessionCache>,
     pub(crate) deferred_focus: std::cell::RefCell<DeferredFocus>,
-    pub(crate) placed: Placed,
     view_cache: std::cell::RefCell<Option<NavCached>>,
     /// The list and route the last frame ended on (`list::settle_moves`).
     settled: std::cell::RefCell<Option<(Rc<view_model::ListView>, crate::Route)>>,
-}
-
-/// The open session retained from a closed project (`source::collect_server`, `opencode#69108`).
-/// Stays `Nothing` whenever the open session is not inside a closed project so ordinary session
-/// switches never bump `NEW_NAV` and defeat `cached_view`'s selection fast path.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Placed {
-    #[default]
-    Nothing,
-    Session { server: ServerKey, id: String },
-}
-
-fn session_in_closed_project(s: &App, server: &ServerKey, id: &str) -> bool {
-    let here = crate::servers::runtime::active(s);
-    if server != here {
-        return s.checkout.with_parked_nav(server, |_, closed, _, _, _| !closed.is_empty()).unwrap_or(false);
-    }
-    let closed = rune::Tracked::untracked(&s.project_state.closed);
-    if closed.is_empty() {
-        return false;
-    }
-    let is_closed = |pid: &str| !pid.is_empty() && closed.iter().any(|c| c == pid);
-    let root = s.root_of(id);
-    let nav = s.kernel.slots.untracked(&NEW_NAV);
-    let cache = nav.view_cache.borrow();
-    let Some(prev) = cache.as_ref() else {
-        return true;
-    };
-    let mut key_buf = String::new();
-    let mut check = |sid: &str| {
-        let k = nav_key_in(&mut key_buf, here, sid);
-        prev.input.sessions.iter().find(|n| &*n.key == k).is_none_or(|n| n.project_id.as_deref().is_some_and(is_closed))
-    };
-    check(root) || (root != id && check(id))
-}
-
-/// Moves `Placed` when entering or leaving a session inside a closed project; `true` when changed.
-pub(crate) fn place_open(s: &mut App) -> bool {
-    let target = match rune::Tracked::untracked(&s.route) {
-        crate::Route::Session { server, id } if session_in_closed_project(s, server, id) => {
-            Placed::Session { server: server.clone(), id: id.clone() }
-        }
-        _ => Placed::Nothing,
-    };
-    if s.kernel.slots.untracked(&NEW_NAV).placed == target {
-        return false;
-    }
-    state_mut(s).placed = target;
-    true
 }
 
 /// Canonical session key used across navigation: `"<server>\0<session_id>"`.
@@ -262,8 +212,7 @@ fn nav_draft_bytes(d: &model::NavDraft) -> usize {
         .len()
         .saturating_add(d.uid.len())
         .saturating_add(d.id.len())
-        .saturating_add(d.project_id.as_deref().map_or(0, str::len))
-        .saturating_add(d.preview.len())
+        .saturating_add(d.project_section.as_deref().map_or(0, str::len))
 }
 
 #[cfg(feature = "perf-monitor")]
@@ -292,10 +241,10 @@ fn section_rc_bytes(sec: &Rc<model::Section>, seen_bytes: &mut HashSet<usize>) -
         .saturating_add(section_keys_rc_bytes(&sec.read, seen_bytes));
     if let Some(h) = &sec.heading {
         total = total.saturating_add(match h {
-            model::SectionHeading::Project { project_id, name, shelf, .. } => project_id
+            model::SectionHeading::Project { project_id, directory, name, shelf, .. } => project_id
                 .as_ref()
                 .map_or(0, String::capacity)
-                .saturating_add(name.capacity())
+                .saturating_add(name.capacity() + directory.as_ref().map_or(0, String::capacity))
                 .saturating_add(shelf.as_ref().map_or(0, |l| source::rc_str_bytes(&l.first_uid, seen_bytes))),
             model::SectionHeading::Server { name } => name.capacity(),
             model::SectionHeading::User { id, name } => id.capacity().saturating_add(name.capacity()),
@@ -354,7 +303,7 @@ impl NavState {
                 total = total
                     .saturating_add(size_of::<model::ViewInput>())
                     .saturating_add(input.selected.as_ref().map_or(0, String::capacity))
-                    .saturating_add(source::nav_projects_rc_bytes(Some(&input.projects), seen_bytes))
+                    .saturating_add(source::nav_projects_rc_bytes(Some(&input.used_projects), seen_bytes))
                     .saturating_add(collapsed_rc_bytes(&input.collapsed, seen_bytes))
                     .saturating_add(subagents_rc_bytes(&input.subagents, seen_bytes));
                 if seen_bytes.insert(Rc::as_ptr(input.sessions.as_rc()).cast::<()>().addr()) {
@@ -397,7 +346,7 @@ impl NavState {
                         total = total.saturating_add(lines.len().saturating_mul(size_of::<model::NavLine>()));
                     }
                 }
-                for sec in &list.sections {
+                for sec in list.sections.iter().chain([&list.recent]) {
                     total = total.saturating_add(section_rc_bytes(sec, seen_bytes));
                 }
             }
@@ -410,6 +359,7 @@ fn focus_in_panes(tx: &rune::Tx) -> bool {
     tx.focused().is_none_or(|f| {
         f == "nav-sessions-panes"
             || f.starts_with("nav-row-")
+            || f.starts_with("nav-recent-row-")
             || f.starts_with("nav-draft-")
             || f.starts_with("nav-sec-hdr-")
             || f.starts_with("nav-sub-more-")
@@ -541,7 +491,7 @@ fn active_cached_route(s: &App) -> CachedRoute {
 
 /// Returns `true` only when changing `route` / `settings_open` cannot alter `ViewInput.sessions`
 /// or `ViewInput.drafts` (neither route is a draft route, neither old nor new session triggers
-/// unread/attention status suppression or closed-project auto-reveal, and neither sits on a parked
+/// unread/attention status suppression, and neither sits on a parked
 /// server). Otherwise returns `false` so `cached_view` falls back cleanly to full `collect_input`.
 fn can_fast_path_selection(
     s: &App,
@@ -563,8 +513,6 @@ fn can_fast_path_selection(
         requests.iter().any(|(sid, _)| sid.as_str() == id || sid.as_str() == root || s.root_of(sid) == root)
     };
     let here = crate::servers::runtime::active(s);
-    let closed = rune::Tracked::untracked(&s.project_state.closed);
-    let is_closed = |pid: &str| !pid.is_empty() && closed.iter().any(|c| c == pid);
     let mut key_buf = String::new();
     let find_session = |sid: &str, buf: &mut String| {
         let k = nav_key_in(buf, here, sid);
@@ -579,21 +527,6 @@ fn can_fast_path_selection(
         };
         if info.unread() || (!requests.is_empty() && touches_request(old_id)) {
             return false;
-        }
-        if !closed.is_empty() {
-            let root = s.root_of(old_id);
-            let Some(root_nav) = find_session(root, &mut key_buf) else {
-                return false;
-            };
-            if root_nav.project_id.as_deref().is_some_and(is_closed) {
-                return false;
-            }
-            if root != old_id.as_str()
-                && find_session(old_id, &mut key_buf)
-                    .is_none_or(|n| n.project_id.as_deref().is_some_and(is_closed))
-            {
-                return false;
-            }
         }
     }
     if let CachedRoute::Session(srv, new_id) = next_route {
@@ -611,18 +544,6 @@ fn can_fast_path_selection(
         };
         if !matches!(new_nav.status, model::Status::Idle | model::Status::Working) {
             return false;
-        }
-        if !closed.is_empty() {
-            if new_nav.project_id.as_deref().is_some_and(is_closed) {
-                return false;
-            }
-            let root = s.root_of(new_id);
-            if root != new_id.as_str()
-                && find_session(root, &mut key_buf)
-                    .is_none_or(|n| n.project_id.as_deref().is_some_and(is_closed))
-            {
-                return false;
-            }
         }
     }
     true
@@ -648,7 +569,7 @@ pub(crate) fn read_cache_stamp(s: &App) -> NavCacheStamp {
             tabs: tracked(&s.tabs),
             settings: tracked(&s.settings),
             checkout: tracked(s.checkout.tracked()),
-            project_closed: tracked(&s.project_state.closed),
+            project_membership: (tracked(&s.project_state.used), tracked(&s.project_state.closed)),
             new_nav: slot(s, &NEW_NAV),
             pins: slot(s, &crate::tabs::pins::PINS),
             sections: slot(s, &crate::tabs::sections::SECTIONS),
@@ -722,7 +643,7 @@ pub fn cached_view(s: &App) -> (Rc<view_model::ViewInput>, Rc<view_model::ListVi
     // Fast paths when every non-draft, non-route input stamp and navigation settings match:
     // 1. Draft-only: only `draft_stamp` moved on the same `Route::Draft` (and `settings_open`).
     // 2. Pure selection: only `route` / `settings_open` moved without touching drafts, unread or
-    //    attention status suppression, or closed-project reveal.
+    //    attention status suppression.
     {
         let mut cache = nav_state.view_cache.borrow_mut();
         if let Some(prev) = cache.as_mut()

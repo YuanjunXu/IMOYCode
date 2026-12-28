@@ -699,6 +699,7 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
         Incoming::Projects(mut projects) => {
             s.stops.active_sync.projects_landed();
             reconnect::sync_current_retry_wakes(s, tx);
+            crate::projects::catalog::filter(s, &mut projects);
             crate::projects::preserve_project_activity(Tracked::untracked(&s.projects), &mut projects);
             let latest: HashMap<&str, i64> = Tracked::untracked(&s.sessions).iter().fold(HashMap::new(), |mut m, info| {
                 let e = m.entry(info.project.as_str()).or_insert(0);
@@ -714,6 +715,7 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             s.session_search.invalidate();
             tx.animated();
             let old = std::mem::replace(&mut *s.projects, projects);
+            crate::projects::catalog::restore_membership(s, true);
             if !old.is_empty() { opencode_ui::drop_off_ui(old); }
         }
         Incoming::DefaultDirectory(seq, directory) => { let empty = directory.is_empty(); crate::start_location::answered(s, seq, directory); if empty { return false; } }

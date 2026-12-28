@@ -324,6 +324,16 @@ fn toggle_side_region_inner(host: &mut dyn PanelsHost, tx: &mut Tx, from_toggle:
     if host.narrow() {
         return;
     }
+    if host.draft_preview() {
+        let open = !super::draft_preview_open(host);
+        if host.shared_side_panel() {
+            host.side_mut().shared_open = Some(open);
+        } else {
+            host.side_mut().draft_visibility.step(open);
+        }
+        tx.settle();
+        return;
+    }
     let Some(sid) = host.panel_session_id().map(str::to_owned) else { return };
     let was = panes_shown(host);
     host.side_mut().menu = SideMenu::Closed;

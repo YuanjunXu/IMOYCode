@@ -511,11 +511,13 @@ pub fn open_settings_window(s: &App, page: crate::settings::pages::Page, server:
         handle.focus();
         return true;
     }
-    let frame = {
+    // 跟随发起窗口当前的尺寸、显示器和最大化或全屏状态。
+    let frame = s.window.placement_save.get().latest().or_else(|| {
         let displays = DISPLAYS.lock().unwrap_or_else(|e| e.into_inner());
-        store::load_frame_for(super::SETTINGS_WINDOW_ID, &displays)
-            .or_else(|| super::placement::settings_default(&displays))
-    };
+        store::load_frame_for(&s.window.id, &displays)
+            .or_else(|| store::load_frame_for(super::SETTINGS_WINDOW_ID, &displays))
+            .or_else(|| super::placement::first(&displays))
+    });
     open(s, Window::settings(page, server), frame, false).is_some()
 }
 
@@ -563,10 +565,9 @@ fn window_with_boot(mut w: Window, frame: Option<Frame>, boot: BootHandoff) -> W
     let preview_init = preview_popup.clone();
     #[cfg(not(target_arch = "wasm32"))]
     let (preview_win, preview_rel) = (preview_popup.clone(), preview_popup);
-    let mut app_spec = AppSpec { families: crate::appearance::launch_families(), ..crate::spec(App::new) };
-    if is_settings {
-        app_spec.size = (980.0, 720.0);
-    }
+    let app_spec = AppSpec { families: crate::appearance::launch_families(), ..crate::spec(App::new) };
+    #[cfg(target_os = "linux")]
+    let mut app_spec = app_spec;
     #[cfg(target_os = "linux")]
     if wayland && let Some(f) = frame.as_ref() {
         super::placement::apply_wayland_opening_size(f, &mut w.scale, &mut app_spec.size);

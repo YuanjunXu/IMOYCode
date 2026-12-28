@@ -8,7 +8,7 @@ use crate::stories::{Trigger, replay, sid};
 
 use super::finished_turn;
 
-const VARIANTS: &[(&str, usize)] = &[("Standard (oc-2)", 0), ("Readable (oc-2)", 1), ("Standard (TokyoNight)", 2), ("Readable (TokyoNight)", 3)];
+const VARIANTS: &[(&str, usize)] = &[("Standard (oc-2)", 0), ("Readable (oc-2)", 1), ("Standard (Indigo)", 2), ("Readable (Indigo)", 3)];
 
 const KEYS: &[Trigger] = &[
     replay(|s, _| setup(s)),
@@ -25,7 +25,7 @@ fn setup(s: &mut App) {
     let v = *s.fixture_run.variant;
     s.settings.readability = Some(v % 2 == 1);
     s.settings.smooth_timeline = Some(false);
-    s.settings.theme = if v >= 2 { "tokyonight" } else { crate::themes::DEFAULT }.into();
+    s.settings.theme = if v >= 2 { "indigo" } else { crate::themes::DEFAULT }.into();
 
     let id = sid(s);
     let prompt = "Can we audit why staring at a long session timeline gets tiring? Check the contrast between primary text, muted labels, faint placeholders, inline code chips, and prose line width on both dark and light mode.";

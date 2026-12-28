@@ -308,6 +308,7 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     }
     fn apply_project(&mut self, _updated: Project) {}
     fn touch_project(&mut self, _id: &str) {}
+    fn is_default_project(&self, _directory: &str) -> bool { false }
     fn hide_project(&mut self, _id: &str, _tx: &mut Tx) {}
     fn project_has_unread(&self, _project: &Project) -> bool {
         false

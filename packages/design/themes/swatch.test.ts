@@ -41,65 +41,29 @@ describe("BUNDLED_THEME_SWATCHES", () => {
         assertValidSwatch(swatch)
         expect(swatch).toEqual(resolveThemeSwatch(theme, mode))
 
-        if (id !== "oc-2") {
-          const stage: HexColor = `#${swatch.stage.slice(1)}`
-          const primary: HexColor = `#${swatch.primary.slice(1)}`
-          const accent: HexColor = `#${swatch.accent.slice(1)}`
-
-          expect(contrastRatio(primary, stage)).toBeGreaterThanOrEqual(3.2)
-          expect(contrastRatio(accent, stage)).toBeGreaterThanOrEqual(3.2)
-        }
+        const stage: HexColor = `#${swatch.stage.slice(1)}`
+        const primary: HexColor = `#${swatch.primary.slice(1)}`
+        const accent: HexColor = `#${swatch.accent.slice(1)}`
+        const ink = theme[mode].v2Overrides?.["v2-text-text-contrast"]
+        expect(ink).toMatch(/^#[0-9a-f]{6}ff$/)
+        expect(contrastRatio(primary, `#${ink?.slice(1, 7)}`)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(accent, stage)).toBeGreaterThanOrEqual(4.5)
       }
     }
   })
 
-  test("exposes distinct expected swatch colors for signature themes", () => {
-    expect(BUNDLED_THEME_SWATCHES["oc-2"]).toEqual({
-      dark: {
-        sidebar: "#161616",
-        stage: "#242424",
-        surface: "#2e2e2e",
-        primary: "#e4e5e9",
-        accent: "#3b5cf6",
-      },
-      light: {
-        sidebar: "#f2f2f2",
-        stage: "#ffffff",
-        surface: "#eeeeee",
-        primary: "#034cff",
-        accent: "#171717",
-      },
-    })
-
-    expect(BUNDLED_THEME_SWATCHES.poimandres.dark.primary).toBe("#5de4c7")
-    expect(BUNDLED_THEME_SWATCHES.poimandres.dark.accent).toBe("#add7ff")
-    expect(BUNDLED_THEME_SWATCHES.poimandres.light.primary).toBe("#1a6fb5")
-    expect(BUNDLED_THEME_SWATCHES.poimandres.light.accent).toBe("#a83b72")
-
-    expect(BUNDLED_THEME_SWATCHES.gruvbox.dark.primary).toBe("#fabd2f")
-    expect(BUNDLED_THEME_SWATCHES.gruvbox.dark.accent).toBe("#fb4934")
-    expect(BUNDLED_THEME_SWATCHES.gruvbox.light.primary).toBe("#b57614")
-    expect(BUNDLED_THEME_SWATCHES.gruvbox.light.accent).toBe("#9d0006")
-
-    expect(BUNDLED_THEME_SWATCHES.monokai.dark.primary).toBe("#a6e22e")
-    expect(BUNDLED_THEME_SWATCHES.monokai.dark.accent).toBe("#f92672")
-    expect(BUNDLED_THEME_SWATCHES.monokai.light.primary).toBe("#5e8b00")
-    expect(BUNDLED_THEME_SWATCHES.monokai.light.accent).toBe("#d91c5c")
-
-    expect(BUNDLED_THEME_SWATCHES.vesper.dark.primary).toBe("#ffc799")
-    expect(BUNDLED_THEME_SWATCHES.vesper.dark.accent).toBe("#ff8080")
-    expect(BUNDLED_THEME_SWATCHES.vesper.light.primary).toBe("#9c5319")
-    expect(BUNDLED_THEME_SWATCHES.vesper.light.accent).toBe("#b32424")
-
-    const darkPrimaries = new Set([
-      BUNDLED_THEME_SWATCHES["oc-2"].dark.primary,
-      BUNDLED_THEME_SWATCHES.poimandres.dark.primary,
-      BUNDLED_THEME_SWATCHES.gruvbox.dark.primary,
-      BUNDLED_THEME_SWATCHES.monokai.dark.primary,
-      BUNDLED_THEME_SWATCHES.vesper.dark.primary,
+  test("preserves the UI kit order and solid colors in both modes", () => {
+    expect(
+      Object.entries(BUNDLED_THEME_SWATCHES).map(([id, swatch]) => [id, swatch.light.primary, swatch.dark.primary]),
+    ).toEqual([
+      ["oc-2", "#0066ff", "#2997ff"],
+      ["indigo", "#602bff", "#9978ff"],
+      ["green", "#00c65a", "#21da70"],
+      ["orange", "#ff7700", "#ff9825"],
+      ["red", "#ea0033", "#ff4d67"],
+      ["graphite", "#162a47", "#b3cdf3"],
+      ["cream", "#f2cb92", "#f6d5a4"],
     ])
-
-    expect(darkPrimaries.size).toBe(5)
   })
 })
 
@@ -156,9 +120,7 @@ describe("resolveThemeSwatch", () => {
     expect(contrastRatio(`#${lightFirst.primary.slice(1)}`, `#${lightFirst.stage.slice(1)}`)).toBeGreaterThanOrEqual(
       3.2,
     )
-    expect(contrastRatio(`#${lightFirst.accent.slice(1)}`, `#${lightFirst.stage.slice(1)}`)).toBeGreaterThanOrEqual(
-      3.2,
-    )
+    expect(contrastRatio(`#${lightFirst.accent.slice(1)}`, `#${lightFirst.stage.slice(1)}`)).toBeGreaterThanOrEqual(3.2)
   })
 
   test("resolves a custom seeds DesktopTheme", () => {

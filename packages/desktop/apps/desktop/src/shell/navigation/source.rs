@@ -21,10 +21,22 @@ use crate::tabs::pins::{self, PinItem};
 use crate::{App, Route, TabStatus};
 
 type ProjectStamp = ((u64, u64), (u64, u64), u64);
+type UsedProjectsKey = (ServerKey, ProjectStamp, (u64, u64), (u64, u64));
+
+impl From<&Project> for NavProject {
+    fn from(project: &Project) -> Self {
+        Self {
+            id: Rc::from(project.id.as_str()),
+            name: Rc::from(project.name.as_str()),
+            directory: Rc::from(project.directory.as_str()),
+        }
+    }
+}
 
 struct CachedSession {
     projects_stamp: ProjectStamp,
     raw_project: OptInternedStr,
+    unlisted: bool,
     raw_dir: InternedDir,
     nav: Rc<NavSession>,
 }
@@ -39,8 +51,8 @@ struct ServerSessionCache {
 #[derive(Default)]
 pub(crate) struct SessionCache {
     servers: FxHashMap<ServerKey, ServerSessionCache>,
-    all_projects_key: Vec<(ServerKey, ProjectStamp)>,
-    all_projects: Option<Rc<[NavProject]>>,
+    used_projects_key: Option<UsedProjectsKey>,
+    used_projects: Rc<[NavProject]>,
     subagents_ver: (u64, u64),
     subagents_map: Option<Rc<HashMap<String, SubagentView>>>,
     empty_subagents: Option<Rc<HashMap<String, SubagentView>>>,
@@ -64,7 +76,9 @@ pub(super) fn nav_projects_rc_bytes(list: Option<&Rc<[NavProject]>>, seen_bytes:
         return 0;
     }
     rc.iter().fold(rc.len().saturating_mul(std::mem::size_of::<NavProject>()), |acc, p| {
-        acc.saturating_add(rc_str_bytes(&p.id, seen_bytes)).saturating_add(rc_str_bytes(&p.name, seen_bytes))
+        acc.saturating_add(rc_str_bytes(&p.id, seen_bytes))
+            .saturating_add(rc_str_bytes(&p.name, seen_bytes))
+            .saturating_add(rc_str_bytes(&p.directory, seen_bytes))
     })
 }
 
@@ -87,8 +101,7 @@ impl SessionCache {
     /// (excluding shared `ServerKey` `Arc<str>` backing bytes owned by the server registry).
     #[cfg(feature = "perf-monitor")]
     pub(crate) fn estimated_bytes(&self, seen_bytes: &mut HashSet<usize>) -> usize {
-        let mut total = nav_projects_rc_bytes(self.all_projects.as_ref(), seen_bytes)
-            .saturating_add(self.all_projects_key.capacity().saturating_mul(std::mem::size_of::<(ServerKey, ProjectStamp)>()))
+        let mut total = nav_projects_rc_bytes(Some(&self.used_projects), seen_bytes)
             .saturating_add(self.servers.capacity().saturating_mul(std::mem::size_of::<ServerKey>() + std::mem::size_of::<ServerSessionCache>() + 1));
         if let Some(map) = &self.subagents_map {
             total = total.saturating_add(super::subagents_rc_bytes(map, seen_bytes));
@@ -233,31 +246,17 @@ fn collect_server<'a>(
 ) {
     let projects_fresh = sc.projects.is_some() && sc.projects_stamp == snap.projects_stamp;
     if !projects_fresh {
-        let built: Rc<[NavProject]> = snap
-            .projects
-            .iter()
-            .map(|p| NavProject { server: snap.server.clone(), id: Rc::from(p.id.as_str()), name: Rc::from(p.name.as_str()) })
-            .collect::<Vec<_>>()
-            .into();
-        sc.projects = Some(built);
+        sc.projects = Some(snap.projects.iter().map(NavProject::from).collect());
     }
     let sc_projects = sc.projects.clone();
 
-    let open_on_server = (!snap.closed.is_empty()).then(|| match rune::Tracked::untracked(&s.route) {
-        crate::Route::Session { server, id } if server == snap.server => Some(id.as_str()),
-        _ => match &s.kernel.slots.untracked(&super::NEW_NAV).placed {
-            super::Placed::Session { server, id } if server == snap.server => Some(id.as_str()),
-            super::Placed::Session { .. } | super::Placed::Nothing => None,
-        },
-    }).flatten();
     let mut working_jobs = s.working_jobs_on(snap.server).peekable();
     let need_index = working_jobs.peek().is_some()
         || !snap.running.is_empty()
         || !snap.inboxes.is_empty()
         || !snap.pending.is_empty()
         || !snap.requests.is_empty()
-        || !snap.archived_extra.is_empty()
-        || open_on_server.is_some();
+        || !snap.archived_extra.is_empty();
     let index = if snap.is_active {
         SessionIndex::Active(s)
     } else if need_index {
@@ -298,7 +297,7 @@ fn collect_server<'a>(
     }
 
     let mut proj_by_id: Option<FxHashMap<&'a str, &'a Project>> = None;
-    let mut nav_proj_by_id: Option<FxHashMap<&str, usize>> = None;
+    let mut nav_projects: Option<FxHashMap<(&str, &str), &NavProject>> = None;
     let mut dir_cache: FxHashMap<(&'a str, &'a str), Option<&'a Project>> = FxHashMap::default();
     let mut requests_by_id: FxHashMap<&str, (bool, bool)> = FxHashMap::default();
     let mut family_attention_ids: FxHashSet<&str> = FxHashSet::default();
@@ -337,7 +336,6 @@ fn collect_server<'a>(
         }
     }
 
-    let current_root_id = open_on_server.map(|id| index.root_of(id));
     let mut tabs_by_id: FxHashMap<&str, &crate::tabs::Tab> = FxHashMap::default();
     for tab in rune::Tracked::untracked(&s.tabs).iter() {
         if !tab.is_draft() && tab.server == *snap.server {
@@ -349,8 +347,10 @@ fn collect_server<'a>(
     } else {
         snap.closed.iter().map(String::as_str).collect()
     };
-    let is_closed =
-        |pid: &str| !closed_ids.is_empty() && !pid.is_empty() && closed_ids.contains(pid);
+    let local = s.live() && crate::projects::catalog::default_directory(snap.server).is_some();
+    let recent_only = |id: Option<&str>, unlisted: bool| {
+        id.is_some_and(|pid| closed_ids.contains(pid)) || (local && unlisted)
+    };
     let before_len = sessions.len();
     let archived_extra = snap.archived_extra.iter().filter(|a| index.get(&a.id).is_none());
 
@@ -433,11 +433,8 @@ fn collect_server<'a>(
             && c.raw_project == info.project
             && c.raw_dir == info.directory
         {
-            // A closed project's sessions stay out of the list until used again, except the one on screen (`opencode#69108`).
-            if c.nav.project_id.as_deref().is_some_and(is_closed) && current_root_id != Some(info.id.as_str()) {
-                continue;
-            }
-            if c.nav.title == info.title
+            let recent_only = recent_only(c.nav.project_id.as_deref(), c.unlisted);
+            if c.nav.recent_only == recent_only && c.nav.title == info.title
                 && c.nav.parent_id == info.parent
                 && c.nav.branch.as_deref() == branch_str
                 && c.nav.detached == detached
@@ -459,7 +456,7 @@ fn collect_server<'a>(
                 id: c.nav.id.clone(), parent_id: info.parent.clone(), title: info.title.clone(),
                 directory: c.nav.directory.share(), project_id: c.nav.project_id.clone(),
                 project_name: Rc::clone(&c.nav.project_name), branch, detached, worktree: c.nav.worktree.clone(),
-                running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
+                running_children, status: st, request_since, run_since, activity, recent_only, archived, hidden, hidden_at,
             });
             c.nav = Rc::clone(&updated);
             sessions.push(updated);
@@ -470,19 +467,18 @@ fn collect_server<'a>(
         let project = resolve_project_in(snap.projects, info, snap.new_worktree, by_id, &mut dir_cache);
         let nav_proj = project.and_then(|p| {
             let list = sc_projects.as_deref()?;
-            let map = nav_proj_by_id.get_or_insert_with(|| {
-                list.iter().enumerate().map(|(idx, np)| (&*np.id, idx)).collect()
+            let map = nav_projects.get_or_insert_with(|| {
+                list.iter().map(|np| ((&*np.id, &*np.directory), np)).collect()
             });
-            map.get(p.id.as_str()).and_then(|&idx| list.get(idx))
+            map.get(&(p.id.as_str(), p.directory.as_str())).copied()
         });
         let projectless = info.is_projectless();
         let project_id: Option<Rc<str>> = nav_proj
             .map(|np| Rc::clone(&np.id))
             .or_else(|| project.map(|p| Rc::from(p.id.as_str())))
-            .or_else(|| (!projectless && !info.project.is_empty() && info.project != "global").then(|| Rc::from(info.project.as_str())));
-        if project_id.as_deref().is_some_and(is_closed) && current_root_id != Some(info.id.as_str()) {
-            continue;
-        }
+            .or_else(|| (!projectless && (!info.project.is_empty() || !info.directory.is_empty())).then(|| Rc::from(info.project.as_str())));
+        let unlisted = project.is_none() && !projectless;
+        let recent_only = recent_only(project_id.as_deref(), unlisted);
         let project_name: Rc<str> = nav_proj
             .map(|np| Rc::clone(&np.name))
             .or_else(|| project.map(|p| Rc::from(p.name.as_str())))
@@ -510,13 +506,14 @@ fn collect_server<'a>(
             title: info.title.clone(),
             directory: info.directory.share(),
             project_id, project_name, branch: branch_str.map(Rc::from), detached, worktree,
-            running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
+            running_children, status: st, request_since, run_since, activity, recent_only, archived, hidden, hidden_at,
         });
         sc.by_id.insert(
             info.id.clone(),
             CachedSession {
                 projects_stamp: snap.projects_stamp,
                 raw_project: info.project.clone(),
+                unlisted,
                 raw_dir: info.directory.share(),
                 nav: Rc::clone(&nav),
             },
@@ -646,7 +643,6 @@ pub fn collect_input(s: &App) -> ViewInput {
         rune::Tracked::untracked(&s.sessions).len() + archives.values().map(|a| a.list.len()).sum::<usize>(),
     );
     let mut visited: FxHashSet<ServerKey> = FxHashSet::default();
-    let mut next_projects_key: Vec<(ServerKey, ProjectStamp)> = Vec::with_capacity(ordered_keys.len());
 
     for key in &ordered_keys {
         let archived_extra: &[SessionInfo] = archives.get(key).map_or(&[], |a| a.list.as_slice());
@@ -673,7 +669,6 @@ pub fn collect_input(s: &App) -> ViewInput {
             let sc = cache.servers.entry(here.clone()).or_default();
             collect_server(s, &snap, show_subagents, sc, &mut sessions);
             visited.insert(here.clone());
-            next_projects_key.push((here.clone(), projects_stamp));
             continue;
         }
         let collected = s.checkout.with_parked_nav(key, |link, closed, branches, new_worktree, nw_ver| {
@@ -692,36 +687,28 @@ pub fn collect_input(s: &App) -> ViewInput {
                 opencode_kit::project::with_project_scope(key.as_str(), || {
                     collect_server(s, &snap, show_subagents, sc, &mut sessions);
                 });
-                projects_stamp
             })
         });
-        if let Some(Some(projects_stamp)) = collected {
+        if let Some(Some(())) = collected {
             visited.insert(key.clone());
-            next_projects_key.push((key.clone(), projects_stamp));
         }
     }
 
     cache.servers.retain(|k, _| visited.contains(k));
-    let projects: Rc<[NavProject]> = match &cache.all_projects {
-        Some(all) if cache.all_projects_key == next_projects_key => Rc::clone(all),
-        _ => {
-            let total: usize = next_projects_key
-                .iter()
-                .filter_map(|(k, _)| cache.servers.get(k)?.projects.as_deref())
-                .map(|p| p.len())
-                .sum();
-            let mut merged = Vec::with_capacity(total);
-            for (k, _) in &next_projects_key {
-                if let Some(list) = cache.servers.get(k).and_then(|sc| sc.projects.as_deref()) {
-                    merged.extend(list.iter().cloned());
-                }
-            }
-            let built: Rc<[NavProject]> = merged.into();
-            cache.all_projects_key = next_projects_key;
-            cache.all_projects = Some(Rc::clone(&built));
-            built
-        }
-    };
+    // 已添加但还没有对话的目录也保留在主菜单。
+    let used_key = cache.servers.get(&here).map(|sc| (
+        here.clone(), sc.projects_stamp,
+        super::untracked_ver(&s.project_state.used), super::untracked_ver(&s.project_state.closed),
+    ));
+    if cache.used_projects_key != used_key {
+        cache.used_projects = if used_key.is_some() {
+            s.used_projects().into_iter().filter(|p| !s.is_project_closed(&p.id)).map(NavProject::from).collect()
+        } else {
+            Rc::default()
+        };
+        cache.used_projects_key = used_key;
+    }
+    let used_projects = Rc::clone(&cache.used_projects);
     let subagents: Rc<HashMap<String, SubagentView>> = if !show_subagents {
         Rc::clone(cache.empty_subagents.get_or_insert_with(|| Rc::new(HashMap::new())))
     } else {
@@ -772,7 +759,8 @@ pub fn collect_input(s: &App) -> ViewInput {
         selected,
         now,
         servers: SharedSlice::from(servers),
-        projects,
+        project_server: here,
+        used_projects,
         collapsed: nav_state.collapsed.share(),
         subagents,
         user_sections: crate::tabs::sections::state(s)

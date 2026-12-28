@@ -406,6 +406,10 @@ impl SettingsHost for App {
         self.commands().iter().any(|c| c.id == id)
     }
 
+    fn is_default_project(&self, directory: &str) -> bool {
+        crate::projects::catalog::is_default(crate::servers::runtime::active(self), directory)
+    }
+
     fn hide_project(&mut self, id: &str, tx: &mut Tx) {
         let server = crate::servers::runtime::active(self).clone();
         App::close_project(self, &server, id, tx);
@@ -644,6 +648,7 @@ impl SettingsHost for App {
 }
 
 pub(super) fn before_settings_open_app(s: &mut App) {
+    s.peek_event(crate::layout_state::PeekEvent::Disabled, *s.clock);
     s.clear_header_launch();
     s.close_picker(false);
     s.close_switcher(false);

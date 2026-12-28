@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::virtual_key::with_prefixed_key;
-use rune::{Color, El, SelectedText, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, SelectedText, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::diff::{
     DiffLabel, DiffLook, DiffMode, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase,
     DiffState, DiffView, FileDiff, FileStatus, FoldRow, LineRange, Side,
@@ -340,7 +340,7 @@ fn diff_look(p: &Pal, k: &rune_kit::Kit) -> DiffLook {
         .border(p.border).header(p.bg_base).hover(d.hover)
         .added(d.add_row, d.add_row, d.add_word).added_bar(d.add_bar).added_number(d.add_bar).added_count(p.success)
         .removed(d.del_row, d.del_row, d.del_word).removed_bar(d.del_bar).removed_number(d.del_bar).removed_count(p.danger)
-        .separator(d.separator).empty(d.empty).selected(d.selected, d.selected).selection(p.timeline_selection).accent(p.interactive, Color::WHITE)
+        .separator(d.separator).empty(d.empty).selected(d.selected, d.selected).selection(p.timeline_selection).accent(p.bg_accent, p.icon_contrast)
 }
 
 fn diff_label(label: DiffLabel<'_>) -> Option<String> {

@@ -331,6 +331,7 @@ impl AppearanceHost for App {
     }
 
     fn notify_locale_changed(&mut self) {
+        crate::projects::catalog::refresh_default_name(self);
         crate::plugin_host::services::locale_changed(self);
         crate::plugin_host::dormant::locale_changed(self);
     }
@@ -459,6 +460,7 @@ impl App {
     pub fn apply_appearance(&mut self) {
         let _ = crate::keymap::update_ignored_overrides(self);
         super::apply_appearance_host(self);
+        crate::projects::catalog::refresh_default_name(self);
     }
 
     /// Applies the terminal's font: choice `i`, or `name`, an installed family, before the default.

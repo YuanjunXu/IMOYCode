@@ -26,7 +26,7 @@ IMOY 基于本机 OpenCode 仓库的 `v2.6.7` 开发。产品版本为 `0.1.0`�
 | 查看本地服务状态 | `.\dist\IMOY\imoy-cli.exe service status` |
 | 停止本地服务 | `.\dist\IMOY\imoy-cli.exe service stop` |
 | 从本仓库生成桌面主题、主题色样和图标索引 | `.\bun.ps1 run design:build` |
-| 只读核对主题和图标索引 | `.\bun.ps1 run design:check` |
+| 只读核对主题、[界面配色一致性](packages/design/README.md#配色一致性检查案例)和图标索引 | `.\bun.ps1 run design:check` |
 | 核对内置模型目录及客户端生成结果 | `.\bun.ps1 run catalog:sync --check`、`.\bun.ps1 run client:generate --check` |
 | 检查 OpenTUI 版本和 MCP 补丁 | `.\bun.ps1 run upgrade:opentui --check`、`.\bun.ps1 run upgrade:mcp --check` |
 | 检查引擎适配层与构建脚本类型 | `.\bun.ps1 run typecheck` |
@@ -65,10 +65,13 @@ IMOY 基于本机 OpenCode 仓库的 `v2.6.7` 开发。产品版本为 `0.1.0`�
 | 内容 | 默认位置 |
 | --- | --- |
 | 本地渠道会话数据库 | `~/.imoy/data/imoy-local.db` |
+| 桌面端默认项目 | `~/.imoy/project/` |
 | 服务注册文件 | `~/.imoy/state/service-local.json` |
 | 全局配置 | `~/.imoy/config/imoy.json` 或 `imoy.jsonc` |
 | 缓存、工具、日志和临时文件 | `~/.imoy/` 下的 `cache/`、`bin/`、`logs/`、`tmp/` |
 | 桌面端窗口、选项和草稿 | `~/.imoy/desktop/`，调试版和发布版分开保存 |
+
+桌面端自动创建默认项目并始终保留。其他本机目录只有在用户主动添加后才会列为项目。关闭项目后，对话仍可在「最近」中访问，重新打开同一目录即可恢复项目下的对话列表。
 
 项目配置可放在项目根目录或 `.imoy/` 下，文件名为 `imoy.json` 或 `imoy.jsonc`。旧目录与配置不会自动迁移。
 

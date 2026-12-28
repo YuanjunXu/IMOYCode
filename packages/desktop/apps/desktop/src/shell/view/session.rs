@@ -260,6 +260,9 @@ pub(super) fn session_body(s: &App, p: &Pal, id: &str, page_key: &'static str, w
                                 if nav.view.get() != Some(r) {
                                     nav.view.set(Some(r));
                                 }
+                                if crate::panels::preview::restore_reading(s, tx) {
+                                    return;
+                                }
                                 if let Some((id, row, place_y)) = s.layout.narrow.reading.borrow_mut().take()
                                     && s.narrow() && s.active_session_id() == Some(id.as_str()) && !s.timeline_fx.ends.due(&id)
                                 {

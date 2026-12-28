@@ -19,8 +19,7 @@ pub fn version(app: &App) -> u64 {
     )
         .hash(&mut h);
     app.panel_session_id()
-        .and_then(|sid| side.sessions.get(sid))
-        .map(|st| st.visibility.open())
+        .map(|sid| side.preview_open(sid, app.settings.shared_side_panel))
         .hash(&mut h);
     h.finish()
 }

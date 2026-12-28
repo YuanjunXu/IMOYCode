@@ -6,11 +6,11 @@ use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::Pal;
 use opencode_ui::virtual_key::{format_u64, with_prefixed_key, with_stack_key_parts};
-use rune::{Color, El, GrowthSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{El, GrowthSpec, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 use super::row_actions::{ArchiveAction, ROW_END_PAD, STATUS_OVERHANG, actions_clear, inline_actions, open_session_menu, visible_action_count};
-use super::view_model::{DraftRow, NavServer, Row, Section, SectionHeading, SessionRow, Status, SubagentAction, SubagentMore, SubagentView};
+use super::view_model::{DraftRow, NavServer, Row, Section, SectionHeading, SectionKind, SessionRow, Status, SubagentAction, SubagentMore, SubagentView};
 use crate::App;
 use crate::session_menu::{Spot, Target};
 use crate::view::sidebar::row_motion::{self, GLIDE};
@@ -41,18 +41,19 @@ pub(super) fn render_row(
     size: usize,
     shown: Shown,
     servers: &[NavServer],
-    under_project: bool,
-    under_server: bool,
+    section: &Section,
     actions: &[RowAction],
     virtual_band: bool,
 ) -> El {
     let el = match r {
         Row::Draft(d) => render_draft_row(s, p, d, selected, pos, size),
         Row::Session(sr) => {
-            let row_el = render_session_row(s, p, sr, selected, next_depth, pos, size, shown, servers, under_project, under_server, actions);
+            let row_el = render_session_row(s, p, sr, selected, next_depth, pos, size, shown, servers, section, actions);
             if sr.more.is_empty() {
                 row_el
             } else {
+                let under_project = matches!(section.heading, Some(SectionHeading::Project { .. }));
+                let under_server = matches!(section.heading, Some(SectionHeading::Server { .. }));
                 let nesting = nesting_of(Design::of(shown, under_project, under_server), under_project);
                 let mut stack = col().w_full().gap(ROW_GAP).child(row_el);
                 // push_node appends these as it returns from each subtree, deepest first.
@@ -80,8 +81,6 @@ pub(super) fn render_section_rows(
     servers: &[NavServer],
     actions: &[RowAction],
 ) -> El {
-    let under_project = matches!(sec.heading, Some(SectionHeading::Project { .. }));
-    let under_server = matches!(sec.heading, Some(SectionHeading::Server { .. }));
     let size = sec.rows.len();
     let mut list = col().w_full().gap(ROW_GAP).growth(GrowthSpec { spring: GLIDE, ..GrowthSpec::default() });
     for (idx, r) in sec.rows.iter().enumerate() {
@@ -89,7 +88,7 @@ pub(super) fn render_section_rows(
             Row::Session(sr) => Some(sr.depth),
             Row::Draft(_) => None,
         });
-        let row_el = render_row(s, p, r, selected == Some(r.selection_key()), next_depth, idx + 1, size, shown, servers, under_project, under_server, actions, false);
+        let row_el = render_row(s, p, r, selected == Some(r.selection_key()), next_depth, idx + 1, size, shown, servers, sec, actions, false);
         list = list.child(slot(s, el().key(r.vkey(&sec.id)).w_full().child(row_el)));
     }
     list
@@ -120,7 +119,7 @@ fn render_draft_row(s: &App, p: &Pal, d: &DraftRow, selected: bool, pos: usize, 
             render_draft_row_inner(p, &uid, &id, title, true, pos, size)
         });
     }
-    let title = crate::tabs::draft_title(Some(&d.draft.preview));
+    let title = crate::tabs::draft_title(super::drafts::draft_text_untracked(s, &d.draft.id));
     wrap.child(render_draft_row_inner(p, d.uid.as_str(), d.draft.id.as_ref(), title, selected, pos, size))
 }
 
@@ -151,15 +150,14 @@ fn render_draft_row_inner(p: &Pal, uid: &str, id: &str, title: String, selected:
                 .px(8.0)
                 .gap(8.0)
                 .center_y()
-                .radius(6.0)
+                .radius(9.0)
                 .clip_x()
-                .fill(if selected { p.pressed } else { Color::TRANSPARENT })
-                .hover(if selected { p.pressed } else { p.hover })
+                .fill(p.row_fill(selected))
+                .hover(p.row_hover(selected))
                 .focus_inset(p)
                 .on_press(move |s: &mut App, tx: &mut Tx| s.select_tab(&uid, tx))
-                .child(icon(&ic::EDIT, 14.0).color(p.icon_muted))
+                .child(icon(&ic::EDIT, 14.0).color(p.row_ink(selected, p.icon_muted)))
                 .child(
-                    // Draft rows match session rows: muted idle and text selected.
                     { let font = section_head::row_font(p, selected); let t = text(title).font(font).color(section_head::row_ink(p, selected)); let t = if !selected { t.group_color(p.text) } else { t }; fade(t.grow(1.0).shrink().min_w(0.0), font) }
                         .dir(rune::Direction::Auto),
                 )
@@ -219,7 +217,7 @@ fn render_subagent_more(p: &Pal, nesting: Nesting, more: &SubagentMore, next_dep
             el().key(wrap_key).w_full()
                 .child(
                     row().key(btn_key).role("button").label(label.clone()).expanded(more.expanded)
-                        .w_full().h(28.0).pl(start).pr(8.0).center_y().radius(6.0).hover(p.hover).focus_inset(p)
+                        .w_full().h(28.0).pl(start).pr(8.0).center_y().radius(9.0).hover(p.hover).focus_inset(p)
                         .on_press(move |s: &mut App, tx: &mut Tx| {
                             tx.instant();
                             super::subagents::set(s, &parent_key, view.step(SubagentAction::ToggleLimit));
@@ -242,11 +240,13 @@ fn render_session_row(
     size: usize,
     shown: Shown,
     servers: &[NavServer],
-    under_project: bool,
-    under_server: bool,
+    section: &Section,
     actions: &[RowAction],
 ) -> El {
     let info = &sr.session;
+    let under_project = matches!(section.heading, Some(SectionHeading::Project { .. }));
+    let under_server = matches!(section.heading, Some(SectionHeading::Server { .. }));
+    let recent = section.kind == SectionKind::Recent;
     let design = Design::of(shown, under_project, under_server);
     let nesting = nesting_of(design, under_project);
     // Subagents nest under their parent's tile instead of repeating it.
@@ -268,7 +268,7 @@ fn render_session_row(
     let server_label = design.shows_server().then(|| items::server_name(s, servers, &info.server));
     // Read `PIN_DRAG` outside the row's `rune::memo` so the sidebar region subscribes to it; the
     // row's drag offset and lifted flag join `row_ver` so only rows whose place changes rebuild.
-    let draggable = sr.pinned && sr.depth == 0 && !sr.archived;
+    let draggable = !recent && sr.pinned && sr.depth == 0 && !sr.archived;
     let (drag_offset, drag_lifted) = if draggable {
         let drag = s.kernel.slots.get(&super::pin_drag::PIN_DRAG);
         (drag.offset(sr.uid()), drag.lifted(sr.uid()))
@@ -298,7 +298,8 @@ fn render_session_row(
     };
 
     let h = design.height();
-    let row_el = with_prefixed_key("nav-row-", sr.uid(), |row_key| {
+    let prefix = if recent { "nav-recent-row-" } else { "nav-row-" };
+    let row_el = with_prefixed_key(prefix, sr.uid(), |row_key| {
         rune::memo(row_key, row_ver, || {
             let title = crate::tabs::tab_title(&info.title);
             // Reserve the trailing slot beside the status column; the title stays at its
@@ -341,10 +342,9 @@ fn render_session_row(
             } else {
                 (actions_clear(act_count) - STATUS_OVERHANG - trail - 6.0).max(0.0)
             };
-            let inline = inline_actions(p, sr, actions, always_show_actions, 16.0);
+            let inline = inline_actions(p, sr, if recent { row_key } else { sr.uid() }, actions, always_show_actions, 16.0);
             let highlighted = selected || multi_selected;
-            // Active rows use text ink; inactive rows stay calm muted ink.
-            let title_color = if sr.archived { p.faint } else { section_head::row_ink(p, highlighted) };
+            let title_color = if sr.archived && !highlighted { p.faint } else { section_head::row_ink(p, highlighted) };
             let meta = if highlighted { p.muted } else { p.faint };
             let title_font = section_head::row_font(p, highlighted);
             let lane = |hovered: bool| {
@@ -433,11 +433,11 @@ fn render_session_row(
             // Two-line rows hang their tile, time and status from the first line.
             let row_el = if stacked { row_el.items_start() } else { row_el.center_y() };
             let row_el = row_el
-                .radius(6.0)
+                .radius(9.0)
                 .focus_inset(p)
                 .hover_group_focus()
-                .fill(if highlighted || marked { p.pressed } else { Color::TRANSPARENT })
-                .hover(if highlighted { p.pressed } else { p.hover })
+                .fill(p.row_fill(highlighted || marked))
+                .hover(p.row_hover(highlighted || marked))
                 .press(p.pressed)
                 .on_press(move |s: &mut App, tx: &mut Tx| {
                     if draggable && super::pin_drag::take_press(s, &uid_press) {

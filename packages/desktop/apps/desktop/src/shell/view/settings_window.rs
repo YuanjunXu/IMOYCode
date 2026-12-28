@@ -1,16 +1,12 @@
-//! Dedicated popped-out Settings window shell (`packages/app/src/shell/shell.tsx`
-//! `SettingsWindowShell`, `opencode#67759`): custom drag titlebar on macOS (42 pt, centred label)
-//! and Windows / Rune-framed Linux (44 pt, start-aligned label), above the raised Settings surface.
+//! 独立设置窗口保留原生标题栏，内容和主窗口共用设置布局。
 
 use opencode_i18n::t;
+use opencode_ui::widgets::SHELL_GAP;
 use rune::{Cx, El, TextStyle, col, row, text};
 
 use crate::App;
-use crate::palette::{Elevate as _, pal};
-use super::{chrome, titlebar_height};
-
-/// `settingsMacTitlebarHeight` (`shell.tsx:45`).
-const MAC_TITLEBAR_H: f32 = 42.0;
+use crate::palette::Pal;
+use super::chrome;
 
 /// Title text: 13 px medium, compact line-height 16 px (`shell.tsx:120`).
 const TITLE: TextStyle = TextStyle::new(13.0, 500.0).lh(16.0);
@@ -21,49 +17,28 @@ pub(crate) fn window_title() -> String {
 }
 
 /// Dedicated Settings window layout (`SettingsWindowShell`).
-pub(super) fn shell(s: &App, cx: &mut Cx<App>) -> El {
-    let p = &pal(s.dark(cx));
+pub(super) fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     cx.time_scale(crate::knobs::time_scale(s));
-    cx.reduced_motion(s.effective_reduced_motion(cx.system_reduced_motion()));
-    let zoom = s.effective_zoom_for(cx.system_text_scale()).clamp(0.25, 4.0);
     let mac = cfg!(target_os = "macos");
-    let custom_titlebar = mac || chrome().caption_row;
-    let titlebar = custom_titlebar.then(|| {
-        let label = text(t!("sidebar.settings")).font(TITLE).color(p.muted).truncate();
-        if mac {
-            row()
-                .key("settings-window-titlebar")
-                .role("banner")
-                .w_full()
-                .h(MAC_TITLEBAR_H / zoom)
-                .px(96.0)
-                .center()
-                .fill(p.bg_deep)
-                .window_drag_thresholded()
-                .child(label)
-        } else {
-            let h = titlebar_height(zoom) / zoom;
-            row()
-                .key("settings-window-titlebar")
-                .role("banner")
-                .w_full()
-                .h(h)
-                .pl(14.0)
-                .pr(chrome().caption_w)
-                .center_y()
-                .fill(p.bg_deep)
-                .window_drag_thresholded()
-                .child(label)
-        }
-    });
-    let bar_h = if !custom_titlebar {
-        0.0
-    } else if mac {
-        MAC_TITLEBAR_H / zoom
+    let ch = chrome();
+    let (bar_h, top_inset) = if mac {
+        (chrome::SETTINGS_MAC_TITLEBAR_H / zoom, 0.0)
+    } else if ch.caption_row {
+        (ch.row_h, chrome::TOP_INSET_UNDER_ROW)
     } else {
-        titlebar_height(zoom) / zoom
+        (0.0, SHELL_GAP)
     };
-    let top_inset = if custom_titlebar { 0.0 } else { 8.0 };
+    let titlebar = (bar_h > 0.0).then(|| {
+        let bar = row()
+            .key("settings-window-titlebar")
+            .role("banner")
+            .w_full()
+            .h(bar_h)
+            .fill(p.bg_deep)
+            .window_drag_thresholded();
+        let bar = if mac { bar.px(96.0).center() } else { bar.pl(14.0).pr(ch.caption_w).center_y() };
+        bar.child(text(t!("sidebar.settings")).font(TITLE).color(p.muted).truncate())
+    });
     let (bottom, right) = super::resolve_window_slots(s, p, cx, false, top_inset, 0.0, bar_h);
     let settings_sz = cx.layout_size("panel").map_or((0.0, 0.0), |[w, h]| (w, h));
     let panel = col()
@@ -73,10 +48,6 @@ pub(super) fn shell(s: &App, cx: &mut Cx<App>) -> El {
         .grow(1.0)
         .shrink()
         .min_h(0.0)
-        .radius(10.0)
-        .fill(p.bg_base)
-        .elevate(p.raised)
-        .clip_soft(0.0)
         .child(super::settings_region(s, p, settings_sz));
     // Same unconditional tree shape as `shell()`: toggling `window.right` or `window.bottom`
     // never moves `window-main` under a new element path or resets scroll positions.
@@ -94,10 +65,9 @@ pub(super) fn shell(s: &App, cx: &mut Cx<App>) -> El {
                 .shrink()
                 .min_w(0.0)
                 .h_full()
-                .pl(8.0)
+                .px(if s.narrow() { 1.0 } else { SHELL_GAP })
                 .pt(top_inset)
-                .pr(8.0)
-                .pb(8.0)
+                .pb(SHELL_GAP)
                 .child(panel),
         )
         .children(right.elements);

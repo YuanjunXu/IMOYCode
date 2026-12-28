@@ -48,6 +48,13 @@ pub(crate) fn start_at_top(s: &mut App, tx: &mut Tx) {
         return;
     }
     *navigation::state(s).deferred_focus.borrow_mut() = navigation::DeferredFocus::Idle;
+    if s.settings.new_navigation.group_by == opencode_feature_settings::new_navigation::GroupBy::Project
+        && let crate::Route::Draft(id) = &*s.route
+        && s.tabs.iter().any(|t| t.id == *id && t.is_draft())
+    {
+        let id = id.clone();
+        return navigation::list::reveal_draft(s, &id, tx);
+    }
     s.kernel.slots.get_mut(&SIDEBAR_TOP_ANCHORS).nav_sessions.step(true);
     tx.scroll_to_instant(navigation::list::SCROLL_KEY, 0.0, 0.0);
 }

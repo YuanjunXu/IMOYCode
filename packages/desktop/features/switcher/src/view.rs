@@ -231,7 +231,7 @@ fn dialog_inner(host: &dyn SwitcherHost, p: &Pal, w: f32, max_h: f32, ops: &dyn 
     };
     let leading = if unified && can_back { ops.back_button(p) } else { dlg::compact_search_icon(p) };
     let trailing = (unified && !host.switcher().search.text.is_empty()).then(|| ops.clear_button(p));
-    let field = dlg::compact_search_row("switcher-field", search_metrics, leading, input, trailing);
+    let field = dlg::compact_search_row(p, &host.switcher().search, "switcher-field", search_metrics, leading, input, trailing);
 
     let mut results = col().key("switcher-results").w_full().px(6.0).pb(6.0);
     let mut content_h = 0.0_f32;

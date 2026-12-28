@@ -3,7 +3,7 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-use opencode_ui::palette::{Elevate as _, Pal};
+use opencode_ui::palette::Pal;
 use rune::{Anim, Curve, Easing, El, col, el};
 
 use super::super::{SIDE_SPRING, toggle_in_strip, toggle_in_strip_when_open};
@@ -18,7 +18,7 @@ use crate::state::{
     CloseTabGuardEvent, FocusMode, ResolvedEntry, ResolvedRegion, resolve_side_region, side_open,
 };
 use crate::{SessionPane, SessionTabs};
-use crate::width::{side_slot_width, side_width, split_ratio};
+use crate::width::{row_width, side_slot_width, side_width, split_ratio};
 
 /// Desktop's `panelOpacity` (`panel-motion.ts`): a side card's contents fade only across the
 /// last 15% of its travel, `min(1, (1 - closed) / 0.15)`. Over SIDE_SPRING (critically damped,
@@ -56,7 +56,7 @@ const OPEN_FADE: Anim = Anim::new(Curve::tween(
 /// How far the open side card's elevation shows past the side region's start edge.
 const SIDE_BLEED: f32 = 4.0;
 /// Corner radius of the raised side card and its fade scrim.
-const CARD_RADIUS: f32 = 10.0;
+const CARD_RADIUS: f32 = 18.0;
 
 pub(super) struct SideFramePrep {
     pub on_session: bool,
@@ -110,7 +110,8 @@ pub(super) fn prepare_side_frame(
     let side_phase = side.live_size.side_motion.phase.get();
     // An already open pane takes the space the sidebar gives back. Let its slot
     // start on the same frame as the sidebar instead of resizing chat up front.
-    let sidebar_flying = host.sidebar_flying();
+    let fullscreen = host.preview_fullscreen();
+    let sidebar_flying = !fullscreen && host.sidebar_flying();
     let follow_sidebar = col_open
         && sidebar_flying
         && match side_phase {
@@ -143,7 +144,7 @@ pub(super) fn prepare_side_frame(
         resizing_bottom,
         sidebar_flying,
         follow_sidebar,
-        animate: flight == PaneFlight::Owed || retarget,
+        animate: !fullscreen && (flight == PaneFlight::Owed || retarget),
         layer_top,
         col_bottom,
         top,
@@ -174,7 +175,7 @@ pub(super) fn side_card_base(p: &Pal, col_open: bool) -> El {
     card_frame(p)
         .key("side-panel")
         .role("region")
-        .label_static(opencode_i18n::t!("session.panel.reviewAndFiles"))
+        .label_static(opencode_i18n::t!("navigation.layout.preview"))
         // No ring, as `#review-panel` (`tabIndex={-1}`, `outline-none`, `side-region.tsx:105-109`).
         .focusable(col_open)
         .tab_index(-1)
@@ -315,7 +316,7 @@ pub(super) fn prepare_open_side_body<'a>(
     // so the cached region never subscribes to `&*self.route` or global `resolved_gen`.
     let reg = resolve_side_region(host);
     let unlisted = crate::state::routed_unlisted(host);
-    let bottom_w = (side.laid_w.get() - host.sidebar_shown_w() - 16.0).max(0.0);
+    let bottom_w = row_width(side.laid_w.get(), host.sidebar_shown_w());
     let (panes, held, cs_key, csp_key, pose_target, active_follows_open, reg_stamp) =
         match reg.as_deref() {
             Some(r) => {
@@ -565,7 +566,7 @@ pub(super) fn prepare_story_card<'a>(
     let geom_known = width.is_finite() && width > 0.0 && height.is_finite() && height > 0.0;
     let ratio = split_ratio(host);
     let panes = visible_side_panes(host, &reg);
-    let bottom_w = (host.side().laid_w.get() - host.sidebar_shown_w() - 16.0).max(0.0);
+    let bottom_w = row_width(host.side().laid_w.get(), host.sidebar_shown_w());
     let pose_target = crate::menus::designated_pose_pane(host, &reg, width, bottom_w, geom_known);
     let held = (
         closing_side_entry(host, &reg, SessionPane::Side),
@@ -614,7 +615,7 @@ fn card_frame(p: &Pal) -> El {
         .w_full()
         .radius(CARD_RADIUS)
         .fill(p.bg_base)
-        .elevate(p.raised)
+        .border(1.0, p.border)
 }
 
 pub(super) fn side_bottom_corners(

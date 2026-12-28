@@ -53,6 +53,10 @@ pub trait PanelsHost: opencode_kernel::AppEnv {
         true
     }
 
+    fn draft_preview(&self) -> bool { false }
+
+    fn preview_fullscreen(&self) -> bool { false }
+
     /// Whether the settings screen currently covers the session route.
     fn settings_open(&self) -> bool {
         false

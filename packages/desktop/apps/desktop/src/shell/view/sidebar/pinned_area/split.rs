@@ -1,6 +1,4 @@
-//! Cold UI, group chrome, and context-menu builders for [`super`], separated from its eager
-//! `SESSIONS_STACK` / visibility predicates so split `wasm32` builds evict them behind
-//! `#[rune::split("pinned_tabs")]`.
+//! Pinned groups and context menus for the `pinned_tabs` WebAssembly split.
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -354,8 +352,8 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
             .radius(6.0)
             .focus_inset(p)
             .hover_group_focus()
-            .fill(if highlighted { p.pressed } else if marked { p.hover } else { Color::TRANSPARENT })
-            .hover(if highlighted || marked { Color::TRANSPARENT } else { p.hover })
+            .fill(p.row_fill(highlighted || marked))
+            .hover(p.row_hover(highlighted || marked))
             .on_press(move |s: &mut App, tx: &mut Tx| {
                 if not_editing && pin_drag::dropped(s) && pin_drag::take_press(s, &pin_click.uid()) {
                     return;
@@ -466,8 +464,8 @@ fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], show_hin
         .center()
         .radius(6.0)
         .focus_inset(p)
-        .fill(if d.active { p.pressed } else if marked { p.hover } else { Color::TRANSPARENT })
-        .hover(if d.active || marked { Color::TRANSPARENT } else { p.hover })
+        .fill(p.row_fill(d.active || marked))
+        .hover(p.row_hover(d.active || marked))
         .on_press(move |s: &mut App, tx: &mut Tx| pins::open_pin(s, &pin_click, tx))
         // A middle click unpins it and closes its tab (`onMiddleClick`, opencode#66265).
         .closable_tab(move |s: &mut App, tx: &mut Tx| pins::close(s, &pin_close, tx))

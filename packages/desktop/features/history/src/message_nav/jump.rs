@@ -715,7 +715,7 @@ fn row_shell(p: &Pal, r: &Row, fold: &Fold, query: &str, is_active: bool, now_ms
     });
     let base = text(r.snippet.clone()).font(UI).color(p.text).truncate_fade();
     let line = match fold.find(&r.snippet, query).first() {
-        Some(m) => base.spans(vec![rune::Span::new(m.start, m.end).color(p.accent)]),
+        Some(m) => base.spans(vec![rune::Span::new(m.start, m.end).color(p.row_ink(is_active, p.accent))]),
         None => base,
     }
     .key("text")
@@ -747,7 +747,7 @@ pub fn view<H: MessageNavHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> [El; 2] 
         .on_input_change(|s: &mut H, tx: &mut Tx| on_query_change(s, tx))
         .on_input_key(|s: &mut H, ev, tx| key_or_shortcut(s, ev, tx));
     let clear = (typed && !opening).then(|| dlg::compact_clear_button(p, "jump-clear", &ic::CLOSE).on_press(|s: &mut H, tx: &mut Tx| clear_search(s, tx)));
-    let search = dlg::compact_search_row("jump-field", dlg::COMPACT_SEARCH_ROW_WIDE, dlg::compact_search_icon(p), search_input, clear);
+    let search = dlg::compact_search_row(p, &host.jump().search, "jump-field", dlg::COMPACT_SEARCH_ROW_WIDE, dlg::compact_search_icon(p), search_input, clear);
 
     let max_scroll_h = (max_h - dlg::COMPACT_HEAD_H - dlg::COMPACT_SECTION_H).max(0.0);
     let (list, scroll_h, windowed) = if list_rows.is_empty() {
