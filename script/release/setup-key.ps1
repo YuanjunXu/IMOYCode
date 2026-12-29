@@ -9,9 +9,9 @@ $file = Join-Path $folder 'windows-ed25519.dpapi'
 if ($ConfigureGitHub) {
     $visibility = gh repo view $repo --json visibility --jq .visibility
     if ($LASTEXITCODE -or $visibility -ne 'PUBLIC') { throw 'Public GitHub Releases must be accessible to desktop clients.' }
-    $remoteKey = gh variable list --repo $repo --limit 1000 --json name,value --jq '.[] | select(.name == "IMOY_UPDATE_PUBLIC_KEY") | .value'
+    $remoteKey = gh api --paginate "repos/$repo/actions/variables" --jq '.variables[] | select(.name == "IMOY_UPDATE_PUBLIC_KEY") | .value'
     if ($LASTEXITCODE) { throw 'Cannot read repository variables.' }
-    $secrets = gh secret list --repo $repo --limit 1000 --json name --jq '.[].name'
+    $secrets = gh api --paginate "repos/$repo/actions/secrets" --jq '.secrets[].name'
     if ($LASTEXITCODE) { throw 'Cannot list repository secret names.' }
     if ($secrets -contains 'IMOY_UPDATE_PRIVATE_KEY') { throw 'Refusing to replace an existing signing secret.' }
     if ($remoteKey -and -not (Test-Path -LiteralPath $file)) { throw 'Restore the existing signing key before continuing.' }
