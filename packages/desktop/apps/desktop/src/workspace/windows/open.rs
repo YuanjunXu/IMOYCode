@@ -670,6 +670,8 @@ fn window_with_boot(mut w: Window, frame: Option<Frame>, boot: BootHandoff) -> W
             s.window.focused = focused;
             super::set_focused(&s.window.id, focused);
             if focused {
+                #[cfg(windows)]
+                crate::settings::refresh_login_item_on_focus(s);
                 if was_hidden {
                     s.on_window_shown(Some(tx));
                 }

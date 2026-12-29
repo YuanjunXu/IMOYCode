@@ -16,9 +16,11 @@ use crate::{DEV_ID, DLL, EXE, IMOY_SCHEME, LOCAL_ID, Product, STABLE_ID};
 mod clients;
 mod electron;
 mod location;
+mod login;
 
 pub use clients::{Client, installed_clients};
 pub use location::InstallLocation;
+pub use login::LoginItem;
 pub use ru::folders::{
     documents, downloads, local_app_data, profile, protected_folders, roaming_app_data,
 };
@@ -301,6 +303,9 @@ pub fn repair_scheme(p: &Product, root: &Path) -> Option<String> {
 
 pub fn unregister(p: &Product, root: &Path) -> Vec<String> {
     let mut done = ru::unregister(&p.to_spec(), root);
+    if let Err(e) = LoginItem::new(p, root).set_enabled(false) {
+        done.push(format!("couldn't remove the Windows startup entry for {}: {e}", p.name()));
+    }
     let scheme_path = format!(r"Software\Classes\{}", p.scheme());
     if p.scheme().eq_ignore_ascii_case(IMOY_SCHEME)
         && done.iter().any(|line| line.contains(&scheme_path))

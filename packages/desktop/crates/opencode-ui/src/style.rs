@@ -78,9 +78,9 @@ pub fn bubble_headings() -> [TextStyle; 4] {
     }
 }
 
-/// Maximum user prompt bubble width (520 pt in readability mode to keep ~70 CPL).
+/// Let long prompts grow with the column, keeping the shorter lines in readability mode.
 pub fn bubble_max() -> f32 {
-    if crate::readability::active() { 520.0 } else { BUBBLE_MAX }
+    if crate::readability::active() { 520.0 } else { BUBBLE_MAX.max(content_w() * 0.82) }
 }
 pub const CODE: TextStyle = TextStyle::new(13.0, 440.0).mono().lh(20.0);
 /// A tool's code (`--v2-font-family-code` at 440, tracking -0.04): a console's text, a shell's
@@ -200,6 +200,13 @@ impl Width {
             Width::Comfortable => CONTENT_W,
             Width::Wide => 1000.0 - 48.0,
         }
+    }
+
+    /// Use the full column up to the preset width, then reserve a share of the extra space for margins.
+    pub fn content_for_panel(self, panel_w: f32) -> f32 {
+        let available = (panel_w - sides()).max(0.0);
+        let margin_share = match self { Self::Focused => 0.5, Self::Comfortable => 0.2, Self::Wide => 0.0 };
+        available - ((available - self.content()).max(0.0) * margin_share).round()
     }
 }
 
@@ -335,8 +342,7 @@ pub fn timeline_top() -> f32 {
     8.0
 }
 
-/// 64ch of the bubble's 14 px Inter: Desktop caps a bubble at `min(82%, 64ch)`, which Chromium
-/// computes as `min(82%, 570.5px)` (64 advances of its `0`).
+/// Baseline prompt width, 64ch of the bubble's 14 px Inter.
 pub const BUBBLE_MAX: f32 = 570.5;
 
 pub const ACTIVE_KEY: &str = "find-active";
@@ -651,9 +657,9 @@ fn apply_task_checkbox(md: MarkdownStyle, p: &Pal, gap: f32) -> MarkdownStyle {
     md.task_checkbox(13.0, 2.0, gap, Some(4.0), checked, mark, unchecked, border)
 }
 
-/// Desktop's activity spinner, Soft Radar (`ActivityRing`, `spinner-radar.ts`): 14px, icon-muted.
+/// The 14 pt activity ring beside a session title in lists and narrow windows.
 pub fn activity_ring(p: &Pal) -> El {
-    activity_ring_sized(p, 14.0)
+    tab_busy_glyph(&crate::palette::kit(p), 14.0)
 }
 
 const fn static_radar_dot(x: f32, y: f32, still: f32) -> rune::DotCycleDot {
@@ -682,20 +688,15 @@ fn static_ring(size: f32, color: Color) -> El {
 /// Static Soft Radar busy glyph at `size` with zero animation wakes, for settled software tiers.
 pub fn activity_ring_static(p: &Pal, size: f32) -> El { static_ring(size, busy_ink(&crate::palette::kit(p))) }
 
-/// The one busy glyph, rune-kit's `Spinner` at `size` in [`busy_ink`]: every row, capsule and
-/// card that works draws this, so they all read alike at any size (throttled to 8 Hz on settled
-/// software tiers).
+/// Soft Radar for inline activity, throttled to 8 Hz on settled software tiers.
 pub fn busy_glyph(k: &rune_kit::Kit, size: f32) -> El {
     let s = rune_kit::Spinner::new().size(size).color(busy_ink(k));
     (if settled_software() { s.fps(8.0) } else { s }).build(k).key("ring")
 }
 
-/// A busy tab's glyph (`TabNavItem`'s `ActivityRing data-mark="busy"`): [`busy_glyph`], but in
-/// `icon_base` in dark, where Desktop's muted dim dots vanish against the tab
-/// (`tab-nav.css:64-67`). Holds a static frame (0 Hz) on settled software tiers.
+/// The accent ring marks a running session even when motion is reduced or paused.
 pub fn tab_busy_glyph(k: &rune_kit::Kit, size: f32) -> El {
-    let color = if k.dark { k.c.icon_base } else { busy_ink(k) };
-    if settled_software() { static_ring(size, color) } else { rune_kit::Spinner::new().size(size).color(color).build(k).key("ring") }
+    rune_kit::Loader::new().size(size).color(k.c.icon_accent).paused(settled_software()).build(k).key("ring")
 }
 
 /// The busy glyph's ink in light and dark: `icon_muted` (`activity-ring.css`,

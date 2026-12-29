@@ -103,6 +103,10 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
         self.settings_mut().keep_service_running = enabled;
         crate::persist_settings_diff(self.persists(), &before, self.settings());
     }
+    #[cfg(windows)]
+    fn refresh_launch_at_login(&mut self);
+    #[cfg(windows)]
+    fn set_launch_at_login(&mut self, enabled: bool);
     fn set_scheme(&mut self, scheme: crate::types::Scheme, tx: &mut Tx) {
         tx.instant();
         let before = self.settings().to_json();

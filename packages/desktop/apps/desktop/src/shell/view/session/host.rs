@@ -251,7 +251,25 @@ impl session_view::TimelineHost for App {
         state::composer_rim_card(self)
     }
     fn content_width(&self) -> f32 {
-        narrow::content_width(self).unwrap_or_else(|| self.settings.timeline_width.width().content())
+        if let Some(width) = narrow::content_width(self) { return width; }
+        let width = self.settings.timeline_width.width();
+        if state::active_session_id(self).is_none() || self.settings_open() { return width.content(); }
+        // Follow the panel inside its borders, including splits and plugin insets. Keep the
+        // same width as the row estimates during a live divider drag or sidebar animation.
+        let Some(panel_w) = rune::memo::layout_with("timeline-estimate-width", |r| r[2])
+            .or_else(|| rune::memo::layout_with("panel-body", |r| r[2]))
+            .filter(|w| w.is_finite() && *w > 0.0)
+            .or_else(|| {
+                // The first frame has no panel rect yet.
+                let window = rune::memo::window_width()?;
+                let panel = if self.side_open() {
+                    self.chat_width(window)
+                } else {
+                    crate::panels::width::row_width(window, self.sidebar_shown_w())
+                };
+                Some(panel - 2.0)
+            }) else { return width.content() };
+        width.content_for_panel(panel_w)
     }
     fn timeline_frame(&self) -> Option<&'static str> {
         Some("session")

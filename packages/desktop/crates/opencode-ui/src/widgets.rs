@@ -21,6 +21,8 @@ pub const SIDEBAR_WIDTH: f32 = 260.0;
 pub const MIN_CONTENT_WIDTH: f32 = 600.0;
 pub const SHELL_GAP: f32 = 8.0;
 pub const SHELL_RADIUS: f32 = 18.0;
+/// 对话标题栏和消息列表的背景在滚动时自行避开面板上沿的圆角边框。
+pub const SHELL_TOP_CORNERS: [f32; 4] = [SHELL_RADIUS, SHELL_RADIUS, 0.0, 0.0];
 pub const SIDEBAR_LABEL: TextStyle = TextStyle::new(14.0, 530.0).lh(20.0);
 
 /// 主窗口和设置共用的侧栏导航项。

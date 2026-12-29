@@ -296,11 +296,12 @@ fn build_index(s: &dyn SettingsHost, inputs: &cache::IndexInputs<'_>) -> Vec<Ent
     }
     add(Page::General, "settings-navigation-mode", key!("navigation.setting.mode.title"), Some(key!("navigation.page.title")), Some(key!("navigation.setting.mode.description")), "tabs sessions navigation sidebar layout top side vertical horizontal");
     if cfg!(windows) {
+        add(Page::General, "settings-launch-at-login", key!("rune.settings.general.row.launchAtLogin.title"), None, Some(key!("rune.settings.general.row.launchAtLogin.description")), "windows startup autostart auto start login sign in 开机自启动 开机自动启动 登录启动");
         add(Page::General, "terminal-marks-pwsh", key!("rune.settings.general.row.terminalMarks.search"), None, None, "terminal shell integration prompt marks osc 133 powershell pwsh cmd git bash wsl");
     }
     add(Page::General, "terminal-placement", key!("rune.settings.general.row.terminalPlacement.title"), None, Some(key!("rune.settings.general.row.terminalPlacement.description")), "terminal dock side bottom");
-    use pages::experimental::{ServerFlag, flag_value};
-    if flag_value(s, ServerFlag::HomeMemory).is_some() {
+    use pages::experimental::ServerFlag;
+    if ServerFlag::HomeMemory.visible(s) {
         add(
             Page::Experimental,
             "settings-home-memory",
@@ -310,7 +311,7 @@ fn build_index(s: &dyn SettingsHost, inputs: &cache::IndexInputs<'_>) -> Vec<Ent
             "home_memory long term memory automatic update",
         );
     }
-    if flag_value(s, ServerFlag::McpApps).is_some() {
+    if ServerFlag::McpApps.visible(s) {
         add(
             Page::Experimental,
             "settings-mcp-apps",

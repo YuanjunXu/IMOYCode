@@ -203,7 +203,7 @@ fn build_plain_bubble_words(
 }
 
 /// A prompt's bubble, as Desktop's `user-message` (`message-part.css:10-567`): 14/21 text on
-/// `layer-02`, 8 by 12 inside, 10 pt corners, at most `min(82%, 64ch)` wide. A run of prompts
+/// `layer-02`, 8 by 12 inside, 10 pt corners, at most 82% of the column. A run of prompts
 /// sits 4 apart with the trailing corners tightened where they meet (`above`, `below`).
 ///
 /// Hovering a delivered prompt shows the run's actions and send time under its last bubble.

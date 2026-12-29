@@ -28,6 +28,36 @@ fn current_locale(_: &dyn SettingsHost) -> &str {
     opencode_i18n::locale().id()
 }
 
+#[cfg(windows)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum LaunchAtLogin {
+    #[default]
+    Unavailable,
+    Off,
+    On,
+    DisabledByWindows,
+    ReadFailed,
+}
+
+#[cfg(windows)]
+fn launch_at_login_row<H: SettingsHost + 'static>(s: &H, p: &Pal) -> (&'static str, El) {
+    let state = s.settings_pages().launch_at_login;
+    let description = match state {
+        LaunchAtLogin::Unavailable => t!("rune.settings.general.row.launchAtLogin.unavailable"),
+        LaunchAtLogin::DisabledByWindows => t!("rune.settings.general.row.launchAtLogin.blocked"),
+        LaunchAtLogin::ReadFailed => t!("rune.settings.general.row.launchAtLogin.readFailed"),
+        LaunchAtLogin::On | LaunchAtLogin::Off => t!("rune.settings.general.row.launchAtLogin.description"),
+    };
+    let on = state == LaunchAtLogin::On;
+    let disabled = !matches!(state, LaunchAtLogin::On | LaunchAtLogin::Off);
+    let mut control = crate::switch_with_disabled(p, "launch-at-login-switch", on, disabled);
+    if !disabled {
+        control = control.on_press(move |host: &mut H| host.set_launch_at_login(!on));
+    }
+    let target = "settings-launch-at-login";
+    (target, setting(p, target, t!("rune.settings.general.row.launchAtLogin.title"), description, control))
+}
+
 /// New sessions start in: Default directory names the folder the server reports (`GET /api/location`).
 fn start_in_description(st: &Settings, s: &dyn SettingsHost) -> Cow<'static, str> {
     match (st.start_in, s.server_directory()) {
@@ -231,6 +261,8 @@ fn general_section_frame(s: &dyn SettingsHost, p: &Pal, rows: Vec<(&str, El)>) -
 fn build_general_section<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let mut rows = super::sidebar_nav::rows(s, p);
     preferences::push_rows(s, p, MAIN_PREFERENCES, &mut rows);
+    #[cfg(windows)]
+    rows.push(launch_at_login_row(s, p));
     rows.push(terminal_placement_row(p, placement(s, p)));
     preferences::push_rows(s, p, TAIL_PREFERENCES, &mut rows);
     if cfg!(windows) {

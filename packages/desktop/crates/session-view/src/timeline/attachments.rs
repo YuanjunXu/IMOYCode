@@ -2,7 +2,7 @@
 //! (`session-ui/src/message/message-content.tsx:505-648`, `message-part.css:26-125`,
 //! `attachment-card.css`): first the files it named by path (`metadata.attachments`) as cards,
 //! then its own files: an image as a 132×88 thumbnail that opens the viewer, anything else as a
-//! card that shows the file. 8 apart, wrapping, flush right in the bubble's `min(82%, 64ch)`.
+//! card that shows the file. 8 apart, wrapping, flush right within the bubble's width limit.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};

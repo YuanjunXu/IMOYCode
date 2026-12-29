@@ -128,9 +128,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     rune::Tracked::untracked(&s.plugins).shared.images.borrow().sync_frame(s.view_runs());
     let a11y_active = cx.a11y_active();
     crate::terminal::split::set_a11y_active(s, a11y_active);
-    let full_screen = cx.is_full_screen();
-    crate::panels::preview::observe(s, full_screen);
-    if let Some(m) = crate::files::split::ready_module(s) { (m.observe_window_full_screen)(s, full_screen); }
+    if let Some(m) = crate::files::split::ready_module(s) { (m.observe_window_full_screen)(s, cx.is_full_screen()); }
     let text_scale = sanitize_system_text_scale(cx.system_text_scale());
     SYSTEM_TEXT_SCALE.with(|slot| slot.set(text_scale));
     let zoom = effective_zoom(*s.zoom, text_scale);
@@ -517,25 +515,25 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     let main = [main_x, chrome().main_top()];
     let panel_left = if open { crate::panels::width::PANE_GAP } else { sb.panel_inset_x };
     let panel_right = if preview || (!s.settings_open() && s.side_open()) { crate::panels::width::PANE_GAP } else { sb.panel_inset_x };
+    let panel_corners = if sb.narrow_bleed_x { [10.0, 10.0, 0.0, 0.0] } else { [SHELL_RADIUS; 4] };
     // 设置的侧栏和正文分别绘制边框，外层仅保留窗口边距。
     let sw = opencode_ui::style::settled_software();
     let surface = |frame: El| {
         let frame = frame.grow(1.0).shrink().min_w(0.0).min_h(0.0).ml(panel_left).mt(chrome().top()).mr(panel_right).mb(sb.panel_mb);
         if s.settings_open() { return frame; }
-        let frame = frame.fill(p.bg_base).border(1.0, p.border).border_layout();
-        let frame = if sb.narrow_bleed_x { frame.corners([10.0, 10.0, 0.0, 0.0]) } else { frame.radius(SHELL_RADIUS) };
+        let frame = frame.fill(p.bg_base).border(1.0, p.border).border_layout().corners(panel_corners);
         if sw {
             let frame = frame.motion(Spring::NONE).motion_snaps();
             if switching { frame.raise() } else { frame }
         } else if switching { frame.motion(GLIDE).raise() } else { frame.motion(crate::panels::view::SIDE_SPRING).motion_snaps() }
     };
-    let radius = if s.narrow() { 10.0 } else { SHELL_RADIUS };
+    let radius = panel_corners[0];
+    // The header and timeline backgrounds follow SHELL_TOP_CORNERS when the timeline owns the scroll layer.
     let top_r = if !s.narrow() && !s.settings_open() && session::pose::timeline_owns_pose(s).is_some() { 0.0 } else { radius };
     let bottom_switcher_shown = chrome().bottom && kb <= 0.0 && !kb_resizes;
-    let drop_bot_r = if sb.narrow_bleed_x { 0.0 } else { radius };
     let bot_r = if sb.narrow_bleed_x || (!bottom_switcher_shown && crate::surfaces::files::narrow_owns_pose(s)) { 0.0 } else { radius };
     // On wide desktop `Route::Session` with no bottom panel/dock or debug bar touching the outer
-    // 10 pt bottom corners, the centered composer dock sits inset on `p.bg_base` inside `surface`'s
+    // bottom corners, the centered composer dock sits inset on `p.bg_base` inside `surface`'s
     // rounded frame; using axis-aligned `clip_soft(0.0)` avoids a full-panel rounded-clip render pass.
     let panel_soft_clip = !s.narrow()
         && !s.settings_open()
@@ -577,7 +575,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
             Route::Session { id, .. } => session_page(s, p, id),
             Route::Draft(_) => draft_region(s, p, panel_sz),
         } });
-    let drop_overlay = crate::dropzone::overlay(s, p, panel_sz).clip_corners([radius, radius, drop_bot_r, drop_bot_r]);
+    let drop_overlay = crate::dropzone::overlay(s, p, panel_sz).clip_corners(panel_corners);
     let page = col()
         .key("panel")
         .role("main")
@@ -671,13 +669,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     }
     body = body
         .children(band_below)
-        // The empty inset above the panels moves the window, as the titlebar does; on Windows
-        // it's the titlebar row itself. Keep it `.unmirrored()` and reserve both physical chrome
-        // edges so LTR right-edge and RTL mirrored left-edge controls are never overlapped.
-        .child({
-            let (left, right) = chrome().physical_chrome_insets();
-            el().key("drag-inset").pin(Some(left), Some(0.0), Some(right), None).h(chrome().chrome_top()).window_drag_thresholded().unmirrored()
-        })
+        .child(regions::drag_inset(chrome().chrome_top()))
         // The titlebar row before the page, as in Desktop's DOM, so Tab reaches it first.
         .children(band)
         .child(crate::plugin_host::services::shaders::apply(s, opencode_plugin_spec::ShaderTarget::Content, el().key("window-main").grow(1.0).shrink().min_w(0.0).h_full().child(root)))

@@ -43,6 +43,9 @@ pub use route::{ExtensionsTab, Page};
 #[derive(Default)]
 pub struct State {
     pub page: Page,
+    /// Snapshot of the Windows login item, never persisted in the shared settings file.
+    #[cfg(windows)]
+    pub launch_at_login: general::LaunchAtLogin,
     /// Models' search (`settings-filter-search`).
     pub search: TextEdit,
     /// Providers folded shut on Models.
@@ -144,6 +147,8 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         host.switch_server(&key);
     }
     match &page {
+        #[cfg(windows)]
+        Page::General => host.refresh_launch_at_login(),
         Page::Providers => {
             host.sync_catalogs(None);
             go_usage::load(host);

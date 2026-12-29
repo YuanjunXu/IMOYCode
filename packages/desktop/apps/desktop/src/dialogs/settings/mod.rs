@@ -26,6 +26,8 @@ use rune::{El, Tx};
 use session_view::palette::Pal;
 
 use pages::experimental::ServerFlag;
+#[cfg(windows)]
+use pages::general::LaunchAtLogin;
 use crate::App;
 use crate::pickers::PickerHost as _;
 
@@ -84,6 +86,33 @@ pub(super) fn trace_about_wordmark(now: f64, letters: &str) {
 
 pub(crate) static SETTINGS_SCREEN: opencode_kernel::Slot<SettingsScreen> = opencode_kernel::Slot::new();
 pub(crate) static SETTINGS_PAGES: opencode_kernel::Slot<pages::State> = opencode_kernel::Slot::new();
+
+#[cfg(windows)]
+fn login_item(s: &App) -> Option<win_install::LoginItem> {
+    if !s.persists() || crate::headless() || crate::dirs::rooted() {
+        return None;
+    }
+    win_install::LoginItem::for_current_install(&crate::launch::product())
+}
+
+#[cfg(windows)]
+fn read_launch_at_login(s: &App) -> Result<LaunchAtLogin, String> {
+    let Some(item) = login_item(s) else { return Ok(LaunchAtLogin::Unavailable) };
+    if !item.registered()? {
+        return Ok(LaunchAtLogin::Off);
+    }
+    if item.disabled_by_windows()? {
+        return Ok(LaunchAtLogin::DisabledByWindows);
+    }
+    Ok(LaunchAtLogin::On)
+}
+
+#[cfg(windows)]
+pub(crate) fn refresh_login_item_on_focus(s: &mut App) {
+    if s.settings_open() && s.settings_pages().page == pages::Page::General {
+        s.refresh_launch_at_login();
+    }
+}
 
 impl SettingsHost for App {
     crate::kernel::impl_app_field_methods!(settings => get: settings, mut: settings_mut -> Settings);
@@ -189,6 +218,24 @@ impl SettingsHost for App {
 
     fn set_language(&mut self, id: &str) {
         crate::language::set(self, id);
+    }
+
+    #[cfg(windows)]
+    fn refresh_launch_at_login(&mut self) {
+        let state = read_launch_at_login(self).unwrap_or(LaunchAtLogin::ReadFailed);
+        if self.settings_pages().launch_at_login != state {
+            self.settings_pages_mut().launch_at_login = state;
+        }
+    }
+
+    #[cfg(windows)]
+    fn set_launch_at_login(&mut self, enabled: bool) {
+        if let Some(item) = login_item(self)
+            && let Err(why) = item.set_enabled(enabled)
+        {
+            crate::status_toast::fail(self, opencode_i18n::t!("rune.settings.general.row.launchAtLogin.writeFailed"), why);
+        }
+        self.refresh_launch_at_login();
     }
 
     fn project_auto_accept(&self, project_id: &str) -> Option<bool> {

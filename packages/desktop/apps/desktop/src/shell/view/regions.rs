@@ -26,8 +26,15 @@ pub(super) fn with_preview(
         .child(crate::panels::view::side_region(s, p, win_w, bottom, main, cx))
 }
 
+/// Keep the empty space above the panels draggable and clear of the physical caption buttons.
+pub(super) fn drag_inset(height: f32) -> El {
+    let (left, right) = chrome().physical_chrome_insets();
+    el().key("drag-inset").pin(Some(left), Some(0.0), Some(right), None).h(height).window_drag_thresholded().unmirrored()
+}
+
 pub(super) fn fullscreen_preview(s: &App, p: &Pal, cx: &mut Cx<App>) -> El {
-    let top = if cx.is_full_screen() { cx.full_screen_top_inset() } else { cx.chrome_insets().height };
+    let full_screen = cx.is_full_screen();
+    let top = if full_screen { cx.full_screen_top_inset() } else { cx.chrome_insets().height };
     let width = cx.window_width();
     s.kernel.slots.untracked(&crate::panels::SIDE).laid_w.set(width);
     // 保持预览的节点路径，切换全屏时沿用原来的标签和滚动位置。
@@ -35,7 +42,9 @@ pub(super) fn fullscreen_preview(s: &App, p: &Pal, cx: &mut Cx<App>) -> El {
     let root = with_preview(s, p, cx, root, width, 0.0, [0.0, top]);
     let content = el().key("window-main").w_full().h_full().child(root);
     let body = row().key("window-body").w_full().grow(1.0).min_h(0.0).child(content);
-    let window = col().key("window-column").w_full().h_full().pt(top).fill(p.bg_deep).child(body);
+    let window = col().key("window-column").w_full().h_full().pt(top).fill(p.bg_deep)
+        .children((!full_screen && top > 0.0).then(|| drag_inset(top)))
+        .child(body);
     crate::dropzone::screen(window, false)
 }
 

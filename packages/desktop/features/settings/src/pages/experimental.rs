@@ -26,6 +26,13 @@ impl ServerFlag {
             Self::HomeMemory => "home_memory",
         }
     }
+
+    pub(crate) fn visible(self, host: &dyn SettingsHost) -> bool {
+        match self {
+            Self::HomeMemory => cfg!(not(target_arch = "wasm32")),
+            Self::McpApps => host.can_write() && flag_value(host, self).is_some(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -56,10 +63,7 @@ pub fn step_flag(state: &mut FlagState, event: FlagEvent) {
     }
 }
 
-pub fn flag_value(s: &dyn SettingsHost, flag: ServerFlag) -> Option<bool> {
-    if !s.can_write() {
-        return None;
-    }
+fn flag_value(s: &dyn SettingsHost, flag: ServerFlag) -> Option<bool> {
     let server = s.active_server_key();
     if let FlagState::Saving { server: saving, optimistic } = &s.settings_pages().flags[flag as usize]
         && *saving == server
@@ -70,7 +74,13 @@ pub fn flag_value(s: &dyn SettingsHost, flag: ServerFlag) -> Option<bool> {
 }
 
 fn toggle_flag(host: &mut dyn SettingsHost, flag: ServerFlag) {
-    let Some(current) = flag_value(host, flag) else { return };
+    if !host.can_write() {
+        return;
+    }
+    let Some(current) = flag_value(host, flag) else {
+        host.toast_say(t!("common.requestFailed").into(), t!("rune.settings.experimental.flagUnavailable").into());
+        return;
+    };
     let server = host.active_server_key();
     let state = &mut host.settings_pages_mut().flags[flag as usize];
     if matches!(state, FlagState::Saving { .. }) {
@@ -125,8 +135,17 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
             t!("rune.settings.experimental.row.homeMemory.description"),
         ),
     ] {
-        let Some(checked) = flag_value(s, flag) else { continue };
-        let control = crate::switch(p, id, checked).on_press(move |host: &mut H| toggle_flag(host, flag));
+        if !flag.visible(s) {
+            continue;
+        }
+        let value = flag_value(s, flag);
+        let description = match value {
+            None => t!("rune.settings.experimental.flagUnavailable"),
+            Some(_) if !s.can_write() => t!("rune.jobs.readOnly"),
+            Some(_) => description,
+        };
+        let control = crate::switch_with_disabled(p, id, value.unwrap_or(false), !s.can_write())
+            .on_press(move |host: &mut H| toggle_flag(host, flag));
         let row = crate::setting(p, target, title, description, control);
         rows.insert(insert_at, (target, row));
         insert_at += 1;
