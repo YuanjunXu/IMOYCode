@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use super::actions::ops;
 use super::state::{
-    Entry, Heading, Row, RowKind, ValidPreset, by_provider, catalog_row_with_prefix, group_rows, listed_models,
+    Entry, Heading, Row, RowKind, ValidPreset, by_provider, catalog_row_with_prefix, group_by_account, listed_models,
     model_row,
 };
 use super::{Preset, same_preset};
@@ -108,11 +108,12 @@ pub(super) fn entries<'a>(
     // OpenCode's free models last, as the model dialog lists them (`opencode#66847`): their
     // provider is the Console's own, whose first model by name would else decide which leads.
     listed.sort_by_key(|model| model.free());
-    let models: Vec<Row<'a>> = listed
-        .into_iter()
-        .map(|model| catalog_row_with_prefix(pk, agent, valid, model, None, CATALOG))
-        .collect();
-    out.extend(group_rows(pk, models));
+    out.extend(group_by_account(
+        pk,
+        listed,
+        |model| *model,
+        |model| catalog_row_with_prefix(pk, agent, valid, model, None, CATALOG),
+    ));
 
     out
 }
