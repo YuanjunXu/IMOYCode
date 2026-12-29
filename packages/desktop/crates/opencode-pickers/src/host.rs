@@ -124,7 +124,7 @@ pub(super) fn drawer_item_visible(pk: &Pickers, item: &Item) -> bool {
     if item.group == crate::FAVORITES || item.group == crate::RECENT {
         return false;
     }
-    !pk.search.text.trim().is_empty() || !pk.collapsed_providers.contains(&item.group)
+    pk.provider_group(&item.group) != crate::ProviderGroup::Collapsed
 }
 
 #[inline(never)]

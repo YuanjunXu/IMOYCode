@@ -1,10 +1,19 @@
-//! Shared toolbar button and separator helpers for composer pickers.
+//! Shared controls for composer pickers.
 
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::Pal;
 use opencode_ui::style::INSTANT;
 use rune::{El, TextStyle, icon, row, text};
 use rune_theme_opencode::icons as ic;
+
+pub(crate) fn provider_chevron(p: &Pal, open: bool) -> El {
+    opencode_ui::style::turn_icon(
+        icon(&ic::CHEVRON_DOWN, 14.0).key("chevron").color(p.icon_muted),
+        if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 },
+    )
+    .mirror_in_rtl()
+    .a11y_hidden()
+}
 
 /// Ghost toolbar button around any label: `button-v2` ghost-muted at size normal
 /// (`button.css:41-44, 247-283`), 28 tall with 6 pt corners and 11 in from its start. The chevron
