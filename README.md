@@ -50,6 +50,25 @@ IMOY 基于本机 OpenCode 仓库的 `v2.6.7` 开发。产品版本为 `0.1.0`�
 
 卸载程序会检查系统安装记录、命令搜索路径、常用安装目录和本地服务。独立 CLI 和本地 Web 服务启动时也会在 `~/.imoy/state/clients/` 记录入口路径。入口移除后，记录不再阻止清理。桌面端随附的 CLI 不计为独立安装。放在其他位置、未登记且从未运行过的便携版可能无法识别，仍需共享数据时请保留默认选项。
 
+### Windows 桌面自动更新
+
+从 [GitHub Releases](https://github.com/YuanjunXu/IMOYCode/releases/latest) 安装正式版后，IMOY 默认在启动约 10 秒后检查更新，此后每 10 分钟检查一次。发现新版本后自动下载并校验，按提示重启安装。在「设置 → 偏好设置 → 常规」可手动检查、关闭自动检查或开启「退出时安装」。设置环境变量 `IMOY_DISABLE_AUTOUPDATE=1` 可禁用更新器。
+
+旧版 `local` 安装包没有接入更新源，首次切换请手动安装正式版。请先退出旧版，保留数据，使用正式版安装程序选择的目录。旧版与正式版使用不同的 Windows 注册标识。调试包、未注册的解压目录和本地 `package:win64` 包不参与正式版更新。
+
+**首次配置发布**
+
+1. 发布仓库 `YuanjunXu/IMOYCode` 的 Releases 需要允许匿名下载。维护者在 Windows 上准备 PowerShell 7、Node.js 和已登录、有仓库管理权限的 GitHub CLI。
+2. 运行 `pwsh -NoProfile -File script/release/setup-key.ps1 -ConfigureGitHub`。脚本为当前 Windows 账户生成 Ed25519 密钥，将私钥用 DPAPI 加密保存在 `%LOCALAPPDATA%\IMOYCode\release\windows-ed25519.dpapi`，将公钥写入仓库变量 `IMOY_UPDATE_PUBLIC_KEY`，将私钥写入 Actions Secret `IMOY_UPDATE_PRIVATE_KEY`。重复运行不会替换已有的签名密钥。不要把私钥写入代码、日志或聊天。请妥善备份签名密钥，DPAPI 文件依赖原 Windows 账户的密钥材料。
+3. 限制 `v*` 标签创建权限，保护发布工作流和签名脚本。正式版内置构建时的公钥，直接更换密钥会让旧客户端拒绝新包。
+
+**发布新版**
+
+- 在根 `package.json` 中更新产品版本，采用 `主版本.次版本.修订号`。确认对应提交后推送同版本的 `v` 标签，例如版本 `0.1.1` 对应 `v0.1.1`。普通分支推送不会发布。
+- [发布工作流](.github/workflows/release.yml) 在 Windows x64 上构建安装程序与内嵌的同一份 `.tar.zst`。独立的发布任务生成 `latest.json` 和 `SHA256SUMS`，附件上传完成后才将草稿设为最新正式版。上传中断时先检查同标签草稿，再决定是否清理并重试。
+- 更新器只接受更高版本，校验 Ed25519 签名、发布序号、文件长度和 SHA-256。首次安装的 `.exe` 没有 Windows Authenticode 签名，Windows 可能显示未知发布者。可用 `Get-FileHash -Algorithm SHA256` 核对下载文件与 `SHA256SUMS`。
+- 发布使用标签中已提交的 `engine/` 和锁文件，随桌面包分发本仓库构建的 CLI。工作流不会拉取或升级 OpenCode 上游引擎。引擎升级仍由维护者单独决定。
+
 ## 开发边界
 
 | 目录 | 职责 |

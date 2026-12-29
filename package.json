@@ -12,6 +12,7 @@
     "build:cli": "bun run --cwd packages/cli build --single --skip-web-ui --skip-install",
     "build:desktop": "bun run build:cli && bun script/build-desktop.ts",
     "package:win64": "bun run build:cli && bun script/build-desktop.ts --installer",
+    "release:win64": "bun run build:cli && bun script/build-desktop.ts --installer --release",
     "design:build": "bun script/design.ts build",
     "icons:build": "bun script/icons.ts",
     "design:check": "bun script/design.ts check",

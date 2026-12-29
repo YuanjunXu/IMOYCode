@@ -1,0 +1,87 @@
+name: IMOY Windows x64 release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: imoy-stable-release
+  cancel-in-progress: false
+
+env:
+  IMOY_UPDATE_PUBLIC_KEY: ${{ vars.IMOY_UPDATE_PUBLIC_KEY }}
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          lfs: false
+      - name: Check tag, distribution access and version order
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ('${{ github.event.repository.private }}' -eq 'true') {
+            throw 'Desktop clients require public release assets.'
+          }
+          $env:PREVIOUS_TAG = gh release list --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // ""'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node script/release/windows.mjs check
+      - name: Install locked dependencies
+        shell: pwsh
+        run: |
+          git config --global core.longpaths true
+          ./bun.ps1 install --frozen-lockfile
+      - name: Build the installer and its update archive from the tagged sources
+        shell: pwsh
+        run: |
+          ./bun.ps1 run release:win64
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --exit-code HEAD -- engine bun.lock packages/desktop/Cargo.lock
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: imoy-win64
+          path: |
+            dist/release/IMOY-*-windows-x64-setup.exe
+            dist/release/IMOY-*-windows-x64.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            script/release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: imoy-win64
+          path: dist/release
+      - name: Sign the update and verify the embedded public key matches
+        env:
+          IMOY_UPDATE_PRIVATE_KEY: ${{ secrets.IMOY_UPDATE_PRIVATE_KEY }}
+        run: node script/release/windows.mjs sign
+      - name: Publish the complete set of assets together
+        working-directory: dist/release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --draft --generate-notes \
+            --title "IMOY $GITHUB_REF_NAME" ./*.tar.zst ./*-setup.exe latest.json SHA256SUMS
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

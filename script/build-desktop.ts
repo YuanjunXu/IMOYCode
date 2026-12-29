@@ -10,6 +10,10 @@ const platform = process.platform === "win32" ? "windows" : process.platform
 const suffix = process.platform === "win32" ? ".exe" : ""
 const cli = join(root, "packages/cli/dist", `cli-${platform}-${process.arch}`, "bin/imoy" + suffix)
 const installer = process.argv.includes("--installer")
+const release = process.argv.includes("--release")
+if (release && (!installer || !/^(?!0{64}$)[0-9a-f]{64}$/.test(process.env.IMOY_UPDATE_PUBLIC_KEY ?? ""))) {
+  throw new Error("正式安装包需要 IMOY_UPDATE_PUBLIC_KEY（Ed25519 公钥的 64 位小写十六进制编码）")
+}
 if (installer && (process.platform !== "win32" || process.arch !== "x64")) {
   throw new Error("请在 Windows x64 上制作安装包")
 }
@@ -43,11 +47,21 @@ const env = {
 }
 if (installer) {
   const script = join(desktop, "apps/installer/scripts/package.ps1")
-  const options = ["-Arch", "x64", "-Profile", "release-thin", "-NoPgo", "-SetupOnly", "-Out", join(root, "dist")]
+  const destination = release ? join(root, "dist/release") : join(root, "dist")
+  const options = [
+    "-Arch",
+    "x64",
+    "-Profile",
+    "release-thin",
+    "-NoPgo",
+    release ? "-SkipZip" : "-SetupOnly",
+    "-Out",
+    destination,
+  ]
   if (engineBundle) options.push("-BrowserEngineStage", dirname(engineBundle))
   await run(["pwsh", "-NoProfile", "-File", script, ...options], {
     ...env,
-    IMOY_RUNE_BUILD_CHANNEL: "local",
+    IMOY_RUNE_BUILD_CHANNEL: release ? "stable" : "local",
     IMOY_RUNE_PACKAGED: "1",
     IMOY_RUNE_BUNDLE_CLI: "1",
     IMOY_RUNE_CLI_BIN: cli,

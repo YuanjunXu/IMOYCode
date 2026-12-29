@@ -4,16 +4,16 @@ use opencode_ui::widgets::{SHELL_GAP, SHELL_RADIUS};
 use rune::{El, SurfaceFit, TextStyle, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
-use super::text_left;
+use crate::shell::view::text_left;
 use crate::panels::PanelsHost;
 use crate::palette::Pal;
 use crate::App;
 
-pub(super) fn visible(s: &App) -> bool {
+pub(in crate::shell::view) fn visible(s: &App) -> bool {
     crate::panels::state::draft_preview_open(s)
 }
 
-pub(super) fn view(s: &App, p: &Pal, win_w: f32) -> El {
+pub(in crate::shell::view) fn view(s: &App, p: &Pal, win_w: f32) -> El {
     let title = t!("navigation.layout.preview");
     let chrome = s.panel_chrome();
     let attach = &s.composer_ext.attach;

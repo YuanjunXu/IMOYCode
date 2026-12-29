@@ -1,3 +1,6 @@
+pub(crate) mod location;
+pub(super) mod preview;
+
 use super::*;
 
 /// Whether the new-session Easter egg is live and requires mounting the composer inline outside
@@ -57,7 +60,7 @@ pub(super) fn composer_stamp(s: &App, p: &Pal) -> u64 {
             s.kernel.slots.version(&crate::location_missing::LOCATION_MISSING),
             missing,
             retained,
-            super::draft_location::used_state(),
+            location::used_state(),
             s.draft_project().is_some_and(|proj| opencode_kit::model::project_git(&proj.id)),
         ),
         super::composer::selected_model_badge(s),
@@ -163,7 +166,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
             super::shell_region_stamp(p),
             super::project_servers_stamp(),
             s.kernel.slots.version(&crate::new_worktree::NEW_WORKTREE),
-            super::draft_location::used_state(),
+            location::used_state(),
             s.draft_project().is_some_and(|proj| opencode_kit::model::project_git(&proj.id)),
         );
         // Keep the location bar separate from the retained composer.
@@ -171,7 +174,7 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
             col()
                 .transition(rune::Transition::none())
                 .w_full()
-                .child(super::draft_location::location(s, p))
+                .child(location::location(s, p))
         });
         #[cfg(not(target_arch = "wasm32"))]
         {

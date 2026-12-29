@@ -10,7 +10,7 @@ pub const EXPECTED_PUBLISHER: &str = "Anomaly Innovations, Inc https://anoma.ly/
 pub use authenticode::ACCEPTED_PUBLISHERS;
 
 #[cfg(windows)]
-pub(crate) const POLICY_KEY: &str = r"SOFTWARE\Policies\Anomaly\OpenCode";
+pub(crate) const POLICY_KEY: &str = r"SOFTWARE\Policies\IMOY";
 
 #[cfg(windows)]
 pub(crate) struct WindowsBuildArgs<'a> {
@@ -28,6 +28,17 @@ pub(crate) struct WindowsBuildArgs<'a> {
 pub(crate) fn build_platform(
     args: WindowsBuildArgs<'_>,
 ) -> Option<std::sync::Arc<rune_update::windows::WindowsPlatform>> {
+    // Rune normally infers ownership from the Authenticode policy. For a signed
+    // IMOY feed, require the per-user setup registration before replacing a folder.
+    if args.config.trust.signature_mode == rune_update::trust::SignatureMode::Required {
+        let product = args.product.as_ref()?;
+        let root = args.exe.parent()?;
+        if product.id() != win_install::STABLE_ID
+            || win_install::registered_product_for_root(product, root).is_none()
+        {
+            return None;
+        }
+    }
     let preferred_targets = if cfg!(target_arch = "aarch64") {
         vec!["windows-arm64-zst".to_owned(), "windows-arm64".to_owned()]
     } else {

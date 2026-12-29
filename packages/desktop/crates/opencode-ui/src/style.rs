@@ -133,6 +133,7 @@ pub fn align_baseline(el: El, reference: TextStyle, font: TextStyle) -> El {
     if dy.abs() < 0.01 { el } else { el.mt(dy).mb(-dy) }
 }
 
+pub const MIN_CONTENT_WIDTH: f32 = 600.0;
 /// `--container-session`: 744 including 24 px padding on each side.
 pub const CONTENT_W: f32 = 696.0;
 

@@ -20,8 +20,6 @@ use crate::pickers::Kind;
 mod chrome;
 mod composer;
 mod draft;
-mod draft_preview;
-pub(crate) mod draft_location;
 mod header;
 mod header_fit;
 pub(crate) mod home;
@@ -58,7 +56,8 @@ pub(crate) use settings_window::window_title as settings_window_title;
 pub(crate) use tab_strip::tab_strip;
 pub(super) use window_slots::resolve_window_slots;
 pub use composer::*;
-pub(crate) use draft::*;
+use draft::preview as draft_preview;
+pub(crate) use draft::{draft_handoff, draft_page, location as draft_location};
 pub(crate) use header::*;
 pub(crate) use home::{home, home_modifiers};
 #[cfg(feature = "stories")]

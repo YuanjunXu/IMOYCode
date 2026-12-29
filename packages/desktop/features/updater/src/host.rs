@@ -261,7 +261,7 @@ impl HostGate {
 }
 
 fn eval_host_gate(decision: Decision) -> HostGate {
-    if config::debug_feed().is_none() {
+    if config::active_service_url().is_empty() {
         return HostGate::NoProductFeed;
     }
     if !decision.allowed() || decision == Decision::OptedIn {

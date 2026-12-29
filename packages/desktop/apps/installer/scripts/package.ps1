@@ -41,11 +41,7 @@
 #
 # -Cargo runs cargo another way, such as a build throttle ("pwsh tools/cargo.ps1 +1.99.1").
 #
-# .github/workflows/release.yml runs this script in build-windows (x64 and arm64;
-# the unsigned setups go to the rolling GitHub pre-release), signs the install folder through
-# Azure Artifact Signing, runs it again with -Payload around the signed .tar.zst, signs that setup,
-# and publishes the .tar.zst as windows-<arch>-zst, legacy .zip as windows-<arch>, and setup as
-# windows-<arch>-setup.
+# -SkipZip keeps the exact .tar.zst embedded in the setup for GitHub updates.
 param(
     [Parameter(Mandatory)] [string] $Out,
     [ValidateSet('release', 'release-thin', 'dev')] [string] $Profile = 'release',
@@ -60,6 +56,7 @@ param(
     [string] $PgoRawDir = '',
     [string] $BrowserEngineStage = '',
     [switch] $SetupOnly,
+    [switch] $SkipZip,
     [switch] $StageOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -283,7 +280,7 @@ if ($Payload) {
         return
     }
 
-    if (-not $SetupOnly) {
+    if (-not $SetupOnly -and -not $SkipZip) {
         $zip = Join-Path $Out "$stem.zip"
         Remove-Item -Force -LiteralPath $zip -ErrorAction SilentlyContinue
         Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
@@ -309,7 +306,7 @@ try {
 $setup = Join-Path $Out "$stem-setup.exe"
 Copy-Item (Join-Path $bin 'opencode-rune-setup.exe') $setup -Force
 
-foreach ($file in @(if (-not $Payload -and -not $SetupOnly) { $zip, $tarZst }) + $setup) {
+foreach ($file in @(if (-not $Payload -and -not $SetupOnly) { if (-not $SkipZip) { $zip }; $tarZst }) + $setup) {
     $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
     '{0}  {1}  {2:N0} bytes' -f $hash, (Split-Path -Leaf $file), (Get-Item $file).Length
 }

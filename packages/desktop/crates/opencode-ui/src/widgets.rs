@@ -18,7 +18,7 @@ pub const BODY_MED: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0
 pub const LABEL: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04);
 
 pub const SIDEBAR_WIDTH: f32 = 260.0;
-pub const MIN_CONTENT_WIDTH: f32 = 600.0;
+pub use crate::style::MIN_CONTENT_WIDTH;
 pub const SHELL_GAP: f32 = 8.0;
 pub const SHELL_RADIUS: f32 = 18.0;
 /// 对话标题栏和消息列表的背景在滚动时自行避开面板上沿的圆角边框。

@@ -1,5 +1,4 @@
-//! OpenCode-specific `rune_update` configuration: dual-protocol `AnomalyFeed`
-//! (`anoma.ly/release` and `opencode.ai/update`), trust policies, and host hooks.
+//! IMOY stable Windows updates from GitHub Releases and the upstream debug feed adapter.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -162,8 +161,35 @@ pub(crate) fn is_nix_install() -> bool {
     }
 }
 
+const RELEASE_MANIFEST: &str =
+    "https://github.com/YuanjunXu/IMOYCode/releases/latest/download/latest.json";
+
+// The release job supplies only a raw Ed25519 public key to the build. Never read a
+// runtime override or contact a different service when the release key is missing.
+fn release_key() -> Option<[u8; 32]> {
+    if !cfg!(all(windows, target_arch = "x86_64", not(debug_assertions)))
+        || option_env!("IMOY_RUNE_PACKAGED") != Some("1")
+        || crate::build_channel() != "stable"
+    {
+        return None;
+    }
+    let hex = option_env!("IMOY_UPDATE_PUBLIC_KEY")?;
+    if hex.len() != 64 || !hex.is_ascii() {
+        return None;
+    }
+    let mut key = [0; 32];
+    for (index, byte) in key.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2 * index..2 * index + 2], 16).ok()?;
+    }
+    (key != [0; 32]).then_some(key)
+}
+
 pub(crate) fn active_service_url() -> String {
-    debug_feed().unwrap_or_default()
+    if release_key().is_some() {
+        RELEASE_MANIFEST.to_owned()
+    } else {
+        debug_feed().unwrap_or_default()
+    }
 }
 
 fn is_unified_service(service_base: &str) -> bool {
@@ -313,6 +339,19 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
         }
     };
 
+    // Official IMOY archives are verified by Rune before unpacking. The upstream
+    // Authenticode publisher belongs only to the original Anomaly adapter.
+    if service == RELEASE_MANIFEST {
+        cfg.trust = TrustPolicy {
+            ed25519_public_keys: release_key().into_iter().collect(),
+            signature_mode: SignatureMode::Required,
+            enforce_monotonic_sequence: true,
+            windows_publisher: WindowsPublisherPolicy::Disabled,
+            mac_team,
+        };
+        return cfg;
+    }
+
     let windows_publisher = {
         #[cfg(windows)]
         {
@@ -333,8 +372,6 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
         }
     };
 
-    // Keep Ed25519 verification disabled until Anomaly embeds a real verifying public key so
-    // enabling manifest signing server-side never bricks installed clients.
     cfg.trust = TrustPolicy {
         ed25519_public_keys: Vec::new(),
         signature_mode: SignatureMode::Disabled,
@@ -346,6 +383,14 @@ pub(crate) fn build_updater_config() -> RuneUpdaterConfig {
 }
 
 pub(crate) fn build_feed(service: &str, feed_channel: &str) -> Arc<dyn Feed> {
+    if service == RELEASE_MANIFEST {
+        return Arc::new(
+            rune_update::feed::StaticJsonFeed::new(RELEASE_MANIFEST)
+                .with_expected_identity("imoy", "desktop", "stable")
+                .with_require_rollout_percent(true)
+                .with_preferred_targets(vec!["windows-x64-zst".to_owned()]),
+        );
+    }
     let unified = is_unified_service(service);
     let artifact = if unified { "desktop" } else { "desktop-rune" };
     let protocol = if unified {
