@@ -1,0 +1,24 @@
+name: 功能建议
+description: 描述使用场景和希望改善的操作。
+title: "[Feature] "
+labels: [feature, needs-triage]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 目前遇到什么困难？
+      description: 请说明在哪个界面或命令中、尝试完成什么任务时遇到了问题。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望 IMOY 怎样处理？
+      description: 举一个具体例子，说明怎样才算解决了问题。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 已尝试的办法或其他想法
+      description: 如有截图，请先隐去个人信息、密钥和私有项目内容。

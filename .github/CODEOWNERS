@@ -1,0 +1,9 @@
+# 发布、依赖和仓库治理的变更由仓库维护者审查。
+/.github/            @YuanjunXu
+/script/release/     @YuanjunXu
+/script/build-desktop.ts @YuanjunXu
+/bun.ps1             @YuanjunXu
+/package.json        @YuanjunXu
+/bun.lock            @YuanjunXu
+/engine/upstream.json @YuanjunXu
+/SECURITY.md         @YuanjunXu
