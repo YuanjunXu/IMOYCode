@@ -253,8 +253,7 @@ function renderInstallReview(env, view, rev, shared) {
         ? i18n.T("settings.extensions.anyway")
         : i18n.T("settings.extensions.add");
 
-    // The dialog stands on bg-base in both steps (`settings.tsx:589` `containerClass`).
-    return ui.col({ key: "ext-review-dialog", w: "full", fill: "bg-base" }, [
+    return ui.col({ key: "ext-review-dialog", w: "full", fill: "bg-popup" }, [
         ui.row({ key: "ext-review-header", w: "full", px: 16, pt: 16, pb: 12, gap: 10, align: "center" }, [
             glyph(rev.icon, "puzzle"),
             ui.text(i18n.T("settings.extensions.confirm.title", { name: rev.name }), DIALOG_TITLE, {

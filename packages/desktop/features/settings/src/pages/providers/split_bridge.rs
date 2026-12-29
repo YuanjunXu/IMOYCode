@@ -55,7 +55,7 @@ pub(super) type MenuPickCb = Box<dyn FnOnce(&mut dyn Any, Option<&str>, &mut Tx)
 pub struct ProvidersCoreOps {
     as_settings_host: fn(&dyn Any) -> Option<&dyn SettingsHost>,
     as_settings_host_mut: fn(&mut dyn Any) -> Option<&mut dyn SettingsHost>,
-    console_group: fn(&dyn SettingsHost) -> Option<ConsoleGroup>,
+    console_group: fn(&dyn SettingsHost) -> Option<ConsoleGroup<'_>>,
     open_for_provider: fn(&mut dyn SettingsHost, &str, &mut Tx),
     popular: fn() -> &'static [&'static str],
     servers_switcher: fn(&dyn Any, &Pal) -> Option<El>,
@@ -126,7 +126,7 @@ pub(super) fn with_settings_host_mut_or<R>(host: &mut dyn Any, default: R, f: im
     match as_settings_host_mut(host) { Some(h) => f(h), None => default }
 }
 #[inline]
-pub(super) fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup> {
+pub(super) fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup<'_>> {
     match CORE_OPS.get() { Some(core) => (core.console_group)(s), None => None }
 }
 #[inline]
@@ -398,7 +398,7 @@ fn fallback_view<H: 'static>(p: &Pal, switcher: Option<El>, state: LoadState) ->
             .child(text(t!("common.loading")).font(BODY).color(p.muted)),
     };
     let pad = if crate::rows_wrap() { 14.0 } else { 16.0 };
-    let card = col().key("settings-providers").w_full().padding(pad).radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border)).child(content);
+    let card = col().key("settings-providers").w_full().padding(pad).radius(8.0).box_shadow(Pal::ring_in(p.border)).child(content);
     page(p, "settings-providers-page", header_with(p, t!("settings.providers.title"), t!("settings.providers.description"), switcher), card)
 }
 

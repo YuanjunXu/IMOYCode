@@ -75,7 +75,7 @@ pub(crate) fn connection_groups_ref<'a>(host: &'a dyn ConnectHost, id: &str) -> 
         .map(Cow::Borrowed)
         .collect();
     if infos.is_empty() && models.iter().any(|m| m.provider() == id) {
-        infos.push(Cow::Owned(ProviderInfo { id: id.to_owned(), name: crate::provider_name(host, id), integration: None }));
+        infos.push(Cow::Owned(ProviderInfo { id: id.to_owned(), name: crate::provider_name(host, id), ..Default::default() }));
     }
     infos
         .into_iter()

@@ -417,7 +417,7 @@ fn more_for_height_inner(s: &dyn NarrowHost, p: &Pal, win_h: f32, ops: &dyn More
         .shrink()
         .min_h(0.0)
         .radius(6.0)
-        .fill(if p.dark { p.layer1 } else { p.bg_base })
+        .fill(p.popup_fill(if p.dark { p.layer1 } else { p.bg_base }))
         .elevate(p.raised)
         .child(opencode_ui::scroller::scroller("narrow-more-options").hidden(viewport, list))
 }

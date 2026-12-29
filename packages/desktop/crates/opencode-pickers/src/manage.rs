@@ -1,6 +1,5 @@
 //! Manage models, the model list's sliders button (Desktop's `DialogManageModels`,
-//! `providers/models/manage.tsx`, `manage.css`): every model the server lists, by provider, each
-//! with a switch that shows or hides it in the list, and one per provider for all of its models.
+//! `providers/models/manage.tsx`, `manage.css`): models by provider and type, with chat visibility controls.
 //! The choices are the prefs' `user` visibility (`models.tsx:116-144`).
 
 use std::any::TypeId;
@@ -9,6 +8,7 @@ use std::rc::Rc;
 
 use opencode_ui::focus::FocusExt;
 use opencode_ui::model_paint::{Event as PaintEvent, PaintTracker};
+use opencode_ui::models::{self, CatalogRow};
 use opencode_ui::palette::Pal;
 use opencode_ui::popover::{self as pop, MENU, Opt};
 use opencode_ui::style::UI_MED;
@@ -22,7 +22,9 @@ pub mod split_bridge;
 #[path = "manage_ui.rs"]
 mod ui;
 #[cfg(not(target_arch = "wasm32"))]
-use super::host;
+use super::{host::cmp_provider_rank, order::newest_first};
+#[cfg(target_arch = "wasm32")]
+use split_bridge::{cmp_provider_rank, newest_first};
 use super::{Model, ModelAction, PickerHost, Pickers, search};
 
 /// Open provider options menu (`⋯`) in Manage models.
@@ -93,9 +95,10 @@ impl Pickers {
         let mut models: Vec<&Model> = self
             .catalog
             .models
+            .for_management()
             .iter()
             .filter(|m| !m.is_speed())
-            .filter(|m| query_matches(&query, &[m.group.as_ref(), m.name.as_ref(), m.id()]))
+            .filter(|m| query_matches(&query, &models::search_fields(m)))
             .collect();
         models.sort_by(|a, b| cmp_models(a, b));
         let mut groups: Vec<(String, Vec<&Model>)> = Vec::new();
@@ -183,14 +186,10 @@ fn query_matches(query: &search::Query, fields: &[&str]) -> bool {
 
 #[inline]
 fn cmp_models(a: &Model, b: &Model) -> std::cmp::Ordering {
-    #[cfg(target_arch = "wasm32")]
-    {
-        split_bridge::cmp_provider_rank(a, b).then_with(|| split_bridge::newest_first(a, b))
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        host::cmp_provider_rank(a, b).then_with(|| super::order::newest_first(a, b))
-    }
+    cmp_provider_rank(a, b)
+        .then_with(|| a.provider().cmp(b.provider()))
+        .then_with(|| a.kind.cmp(&b.kind))
+        .then_with(|| newest_first(a, b))
 }
 
 #[inline]
@@ -410,7 +409,7 @@ fn layer_inner(s: &dyn layer_ops::LayerOps, p: &Pal) -> Vec<El> {
         });
         y += ui::SECTION_HEADER_H
             + if open {
-                ui::SECTION_MODELS_CHROME_H + sec.models.len() as f32 * ui::MANAGE_ROW_H
+                ui::SECTION_MODELS_CHROME_H + models::row_count(&sec.models) as f32 * ui::MANAGE_ROW_H
             } else {
                 0.0
             };
@@ -473,6 +472,9 @@ fn header<S: ManageHost>(
                     });
                 });
     }
+    if !sec.models.iter().any(|m| m.is_chat()) {
+        return ui::header_row(trigger, None);
+    }
     let menu_id = category.to_owned();
     let key_id = category.to_owned();
     let mut more = ui::more_button_face(p, category, menu.is_some())
@@ -500,7 +502,7 @@ fn header<S: ManageHost>(
             .portal(opencode_ui::portal::POPOVERS, scrim)
             .portal(opencode_ui::portal::POPOVERS, menu);
     }
-    ui::header_row(trigger, more)
+    ui::header_row(trigger, Some(more))
 }
 
 /// The provider header's `⋯` menu (`provider-group.tsx:251-269`): Enable all / Disable all models.
@@ -554,13 +556,13 @@ fn provider_menu<S: ManageHost>(
     let opt0 = option(
         0,
         ui::MENU_KEYS[0],
-        opencode_i18n::t!("settings.models.enableAll"),
+        opencode_i18n::t!("rune.settings.models.showChat"),
         true,
     );
     let opt1 = option(
         1,
         ui::MENU_KEYS[1],
-        opencode_i18n::t!("settings.models.disableAll"),
+        opencode_i18n::t!("rune.settings.models.hideChat"),
         false,
     );
     ui::finish_provider_menu(knobs, provider, surface, opt0, opt1)
@@ -585,14 +587,23 @@ fn rows<'a, S: ManageHost>(
         return ui::rows_wrap(p, list);
     };
     let mut skipped: Option<(usize, usize)> = None;
-    for (idx, m) in models.iter().enumerate() {
+    for (idx, item) in models::rows(models).enumerate() {
         let row_y = rows_top + idx as f32 * ui::MANAGE_ROW_H;
-        if window.contains(row_y, ui::MANAGE_ROW_H) || active_drag_key == Some(m.key.as_ref()) {
+        let dragging = matches!(&item, CatalogRow::Model(m) if m.is_chat() && active_drag_key == Some(m.key.as_ref()));
+        if window.contains(row_y, ui::MANAGE_ROW_H) || dragging {
             if let Some((first, count)) = skipped.take() {
                 list = list.child(ui::gap_el(category, first, count));
             }
-            mounted_keys.insert(m.key.as_ref());
-            list = list.child(memo_manage_row::<S>(p, m, is_model_visible(pk, m)));
+            list = list.child(match item {
+                CatalogRow::Heading(kind, count) => models::heading(p, kind, count).h(ui::MANAGE_ROW_H).px(8.0),
+                CatalogRow::Model(m) if m.is_chat() => {
+                    mounted_keys.insert(m.key.as_ref());
+                    memo_manage_row::<S>(p, m, is_model_visible(pk, m))
+                }
+                CatalogRow::Model(m) => with_prefixed_key("manage-", &m.key, |k| {
+                    models::available_row(p, m).key(k).h(ui::MANAGE_ROW_H).px(8.0)
+                }),
+            });
         } else {
             match &mut skipped {
                 Some((_, count)) => *count += 1,
@@ -671,12 +682,10 @@ fn build_manage_row<S: ManageHost>(p: &Pal, m: &Model, shown: bool) -> El {
         .on_drag_handler(drag.clone())
         .on_press(toggle.clone())
         .child(
-            rune_kit::Switch::new(shown)
-                .web()
+            opencode_ui::widgets::basic_switch(p, shown, false)
                 .label(m.name.to_string())
-                .hide_label()
                 .on_toggle_tx(toggle)
-                .build(&opencode_ui::palette::kit(p))
+                .build()
                 .key("switch")
                 .on_drag_handler(drag),
         )

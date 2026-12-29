@@ -282,7 +282,7 @@ pub(super) fn viewport_window(
             let open = searching || !collapsed.contains(&sec.category);
             h += SECTION_HEADER_H
                 + if open {
-                    SECTION_MODELS_CHROME_H + sec.models.len() as f32 * MANAGE_ROW_H
+                    SECTION_MODELS_CHROME_H + opencode_ui::models::row_count(&sec.models) as f32 * MANAGE_ROW_H
                 } else {
                     0.0
                 };
@@ -331,11 +331,10 @@ pub(super) fn section_menu_keys(pk: &Pickers, sec: &ManageSection<'_>) -> Vec<St
 
 #[inline(never)]
 pub(super) fn section_frame(p: &Pal, category: &str, header_el: El, rows_el: Option<El>) -> El {
-    // `provider-model-group` (`settings.css`): `bg-layer-01`, 8 pt radius, inset 0.5 pt `border-muted`.
     with_prefixed_key("manage-provider-", category, |k| col().key(k))
         .w_full()
         .radius(8.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .box_shadow(Pal::ring_in(p.border_muted))
         .clip_rounded(8.0)
         .child(header_el)
@@ -357,7 +356,7 @@ pub(super) fn dialog_shell(p: &Pal, search_el: El, body: El, connect_btn: Option
         .shrink()
         .min_h(0.0)
         .radius(12.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .transition(Transition::none())
         .motion(rune::Spring::NONE)
         .escape_band(EscapeBand::MODAL)
@@ -388,8 +387,9 @@ pub(super) fn dialog_shell(p: &Pal, search_el: El, body: El, connect_btn: Option
                                         .color(p.text),
                                 )
                                 .child(
-                                    text(opencode_i18n::t!("dialog.model.manage.description"))
+                                    text(opencode_i18n::t!("rune.settings.models.description"))
                                         .font(DESCRIPTION)
+                                        .wrap()
                                         .color(p.muted),
                                 ),
                         )
@@ -520,14 +520,14 @@ pub(super) fn more_button_face(p: &Pal, category: &str, menu_open: bool) -> El {
 }
 
 #[inline(never)]
-pub(super) fn header_row(trigger: El, more: El) -> El {
+pub(super) fn header_row(trigger: El, more: Option<El>) -> El {
     row()
         .key("header")
         .w_full()
         .padding(4.0)
         .center_y()
         .child(trigger)
-        .child(more)
+        .children(more)
 }
 
 #[inline(never)]

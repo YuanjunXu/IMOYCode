@@ -22,17 +22,20 @@ impl Default for SharedModels {
 impl Deref for SharedModels {
     type Target = [Model];
     #[inline]
-    fn deref(&self) -> &[Model] { &self.0.models }
+    fn deref(&self) -> &[Model] { &self.0.models[..self.0.chat_len] }
 }
 
 impl<'a> IntoIterator for &'a SharedModels {
     type Item = &'a Model;
     type IntoIter = std::slice::Iter<'a, Model>;
     #[inline]
-    fn into_iter(self) -> Self::IntoIter { self.0.models.iter() }
+    fn into_iter(self) -> Self::IntoIter { self.iter() }
 }
 
 impl SharedModels {
+    /// 管理页包含各类模型，常规查找和迭代只返回可用于对话的模型。
+    pub fn for_management(&self) -> &[Model] { &self.0.models }
+
     /// Looks up a model by `provider:id` key in O(log N) time (lowest original index on duplicates).
     #[inline]
     pub fn find_key(&self, key: &str) -> Option<&Model> {
@@ -71,7 +74,7 @@ impl SharedModels {
     #[inline]
     pub fn find_first_ref(&self, provider: &str, id: &str) -> Option<&Model> {
         if provider.is_empty() {
-            return self.0.models.iter().find(|m| m.provider().is_empty() && m.id() == id);
+            return self.iter().find(|m| m.provider().is_empty() && m.id() == id);
         }
         let pos = self
             .0
@@ -97,7 +100,7 @@ impl SharedModels {
     #[inline]
     pub fn for_each_ref(&self, provider: &str, id: &str, mut f: impl FnMut(&Model)) {
         if provider.is_empty() {
-            for m in self.0.models.iter() {
+            for m in self.iter() {
                 if m.provider().is_empty() && m.id() == id { f(m); }
             }
             return;
@@ -119,7 +122,7 @@ impl SharedModels {
     #[inline]
     fn any_in_provider(&self, provider: &str, mut pred: impl FnMut(&Model) -> bool) -> bool {
         if provider.is_empty() {
-            return self.0.models.iter().any(|m| m.provider().is_empty() && pred(m));
+            return self.iter().any(|m| m.provider().is_empty() && pred(m));
         }
         let pb = provider.as_bytes();
         for &idx in self.provider_tail(provider) {
@@ -151,8 +154,8 @@ impl SharedModels {
     #[inline]
     pub fn first_for_provider(&self, provider: &str) -> Option<&Model> {
         if provider.is_empty() {
-            return self.0.models.iter().find(|m| m.provider().is_empty() && !m.is_speed())
-                .or_else(|| self.0.models.iter().find(|m| m.provider().is_empty()));
+            return self.iter().find(|m| m.provider().is_empty() && !m.is_speed())
+                .or_else(|| self.iter().find(|m| m.provider().is_empty()));
         }
         let pb = provider.as_bytes();
         let (mut best_std, mut best_any): (Option<usize>, Option<usize>) = (None, None);
@@ -177,7 +180,7 @@ impl SharedModels {
         let (Some(&first), Some(&last)) = (self.0.by_key.first(), self.0.by_key.last()) else { return false };
         !self.0.models[first as usize].key.starts_with("opencode:")
             || !self.0.models[last as usize].key.starts_with("opencode:")
-            || self.0.models.iter().any(|m| m.provider() != "opencode" || !m.free())
+            || self.iter().any(|m| m.provider() != "opencode" || !m.free())
     }
 
     /// Speed metadata (`experimental.speed`) for `key`, if any.

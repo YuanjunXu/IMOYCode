@@ -202,14 +202,7 @@ fn view(app: &App, p: &Pal) -> El {
             "autoCheck.description",
             "Check when IMOY starts and every 10 minutes while it runs",
         );
-        let mut auto_sw = rune_kit::Switch::new(auto_on)
-            .web()
-            .disabled(pref_disabled)
-            .build(&opencode_ui::palette::kit(p))
-            .key("auto-check-switch")
-            .padding(4.0)
-            .labelled_by("title")
-            .described_by("about");
+        let mut auto_sw = crate::settings::switch_with_disabled(p, "auto-check-switch", auto_on, pref_disabled);
         if !pref_disabled {
             auto_sw = auto_sw.on_press(move |s: &mut App| {
                 let next = !auto_on;
@@ -231,14 +224,7 @@ fn view(app: &App, p: &Pal) -> El {
                 "installOnQuit.description",
                 "Automatically install downloaded updates when you quit IMOY",
             );
-            let mut quit_sw = rune_kit::Switch::new(quit_on)
-                .web()
-                .disabled(quit_disabled)
-                .build(&opencode_ui::palette::kit(p))
-                .key("install-on-quit-switch")
-                .padding(4.0)
-                .labelled_by("title")
-                .described_by("about");
+            let mut quit_sw = crate::settings::switch_with_disabled(p, "install-on-quit-switch", quit_on, quit_disabled);
             if !quit_disabled {
                 quit_sw = quit_sw.on_press(move |s: &mut App| {
                     let next = !quit_on;

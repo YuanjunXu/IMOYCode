@@ -230,7 +230,7 @@ pub(super) fn fallback_card(
             .hash(&mut h);
         (p.theme, p.generation, p.dark, p.forced, p.readable).hash(&mut h);
         (
-            color_bits(p.bg_base),
+            color_bits(p.popup_fill(p.bg_base)),
             color_bits(p.muted),
             color_bits(p.text),
             p.floating.map(shadow_bits),
@@ -270,7 +270,7 @@ fn card_body_unkeyed(content: &CardContent, p: &Pal) -> El {
         .padding(PAD)
         .gap(GAP)
         .radius(6.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .transition(rune::Transition::none())
         .motion(Spring::NONE)
         .child(

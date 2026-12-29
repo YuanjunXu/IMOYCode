@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use opencode_kit::client::Server;
-use opencode_kit::integration::Integration;
+use opencode_kit::integration::{Integration, ProviderEndpoint};
 use opencode_kit::path::{same as same_path, trim as trim_path};
 use opencode_kit::servers::ServerKey;
 use rune::Tx;
@@ -23,14 +23,7 @@ use crate::{ConnectHost, ConnectJob, ConnectRequest, PickerList};
 pub use decode::parse_providers;
 pub(crate) use decode::{read_integrations_array, read_providers_array};
 
-/// A provider the server runs (`/api/provider`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct ProviderInfo {
-    pub id: String,
-    pub name: String,
-    /// The integration that connects it, where that isn't its own id (Console's providers).
-    pub integration: Option<String>,
-}
+pub use opencode_kit::integration::ProviderInfo;
 
 struct SlotEntry<T> {
     list: Arc<[T]>,
@@ -365,6 +358,14 @@ impl Catalogs {
             p.id.capacity()
                 .saturating_add(p.name.capacity())
                 .saturating_add(p.integration.as_ref().map_or(0, String::capacity))
+                .saturating_add(p.config.as_deref().map_or(0, |c| {
+                    std::mem::size_of_val(c)
+                        + c.package.as_deref().map_or(0, str::len)
+                        + match &c.endpoint {
+                            ProviderEndpoint::Url(url) => url.len(),
+                            _ => 0,
+                        }
+                }))
         });
         integrations.saturating_add(providers)
     }

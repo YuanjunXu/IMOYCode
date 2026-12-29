@@ -57,7 +57,7 @@ export const registry = {
 export type Key = keyof typeof registry
 
 /** Flags the server reports to clients at `GET /api/experimental/flag`, so they can adapt their UI. */
-export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "sidebar_multi_select", "no_project"]
+export const ui: readonly Key[] = ["full_codemode", "home_memory", "mcp_apps", "sidebar_multi_select", "no_project"]
 
 export const optInOnly: ReadonlySet<Key> = new Set(["todo", "model_speeds"])
 

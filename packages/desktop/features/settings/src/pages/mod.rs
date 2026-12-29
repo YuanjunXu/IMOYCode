@@ -54,8 +54,7 @@ pub struct State {
     /// Active drag-to-toggle paint state on Settings > Models (`opencode#67754`).
     pub models_paint: opencode_ui::model_paint::PaintTracker,
 
-    /// Whether the OpenCode Console workspace provider list is expanded on Providers.
-    pub console_expanded: bool,
+    pub provider_panel: providers::Panel,
     pub tab: ExtensionsTab,
     /// Server-wide Extensions page state (plugins, skills, Console sources, plugin update machine).
     pub extensions: extensions::State,
@@ -83,8 +82,7 @@ pub struct State {
     pub timeline: timeline::State,
     /// A project's own pages.
     pub project: project::State,
-    /// Explicit save state machine for the server-backed Settings › Experimental › MCP Apps toggle.
-    pub mcp_apps: experimental::McpAppsState,
+    pub flags: [experimental::FlagState; 2],
 }
 
 impl State {
@@ -93,7 +91,7 @@ impl State {
     pub fn has_background_work(&self) -> bool {
         self.worktrees.has_pending_work()
             || matches!(self.server.wait, servers::unavailable::Wait::Armed { .. })
-            || matches!(self.mcp_apps, experimental::McpAppsState::Saving { .. })
+            || self.flags.iter().any(|state| matches!(state, experimental::FlagState::Saving { .. }))
     }
 
     /// Takes focus out of every field on the pages.
@@ -133,6 +131,7 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
         appearance::commit_terminal_font_on_leave(host);
     }
     let was_confirm = matches!(host.settings_pages().accounts, providers::Accounts::Confirm(_));
+    let _ = host.settings_pages_mut().provider_panel.step(&providers::PanelEvent::Reset);
     let _ = host.settings_pages_mut().accounts.step(providers::Event::Close);
     if was_confirm {
         host.on_overlay_closed(crate::PROVIDER_REMOVAL_OVERLAY_ID);
@@ -169,8 +168,6 @@ pub fn show_page(host: &mut dyn SettingsHost, page: Page) {
             #[cfg(target_arch = "wasm32")]
             opencode_ui::themes::retry_load();
         }
-        #[cfg(target_arch = "wasm32")]
-        Page::About => about::request_brush_on_open(host.waker()),
         Page::Servers => servers::load(host),
         Page::Worktrees => {
             host.settings_pages_mut().worktrees.filter = worktrees::Filter::All;
@@ -258,9 +255,7 @@ pub fn section(p: &Pal, key: &str, title: Option<&str>, content: El) -> El {
         .child(content)
 }
 
-/// `[data-component="settings-list"][data-variant="catalog"]`: a `layer-01` card with 8 pt
-/// corners, a 0.5 pt `border-muted` ring inside and 16 pt in from each side; its rows split by
-/// 0.5 pt `border-base` rules.
+/// 目录列表使用较窄的左右内边距，默认显示行分隔线。
 pub fn catalog(p: &Pal, key: &str, rows: Vec<El>) -> El {
     catalog_with(p, key, rows, true)
 }
@@ -269,7 +264,7 @@ pub fn catalog(p: &Pal, key: &str, rows: Vec<El>) -> El {
 #[inline(never)]
 pub fn catalog_with(p: &Pal, key: &str, rows: Vec<El>, rules: bool) -> El {
     let n = rows.len();
-    let mut list = col().key(key.to_owned()).w_full().px(16.0).radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border_muted));
+    let mut list = col().key(key.to_owned()).w_full().px(16.0).radius(8.0).box_shadow(Pal::ring_in(p.border_muted));
     for (at, r) in rows.into_iter().enumerate() {
         list = list.child(r);
         if rules && at + 1 < n {
@@ -287,13 +282,12 @@ pub fn page(p: &Pal, key: &str, header: El, body: El) -> El {
 /// [`page`]; `sectioned` gives the body Desktop's `settings-tab-body--sectioned` 32 pt top.
 #[inline(never)]
 pub fn page_with(p: &Pal, key: &str, header: El, body: El, sectioned: bool) -> El {
-    // 吸顶标题需要遮住滚动内容，底色与面板下方的窗口保持一致。
-    let backdrop = if crate::compact() { p.bg_base } else { p.bg_deep };
+    // 吸顶标题用面板底色遮住滚动内容。
     let fade = el()
         .key("settings-tab-header-fade")
         .pin(Some(0.0), None, Some(0.0), Some(-24.0))
         .h(24.0)
-        .gradient(backdrop, backdrop.alpha(0.0));
+        .gradient(p.bg_base, p.bg_base.alpha(0.0));
     col()
         .key(key.to_owned())
         .w_full()
@@ -303,7 +297,7 @@ pub fn page_with(p: &Pal, key: &str, header: El, body: El, sectioned: bool) -> E
                 .key("settings-tab-header-band")
                 .w_full()
                 .pt(if crate::compact() { 12.0 } else { 20.0 })
-                .fill(backdrop)
+                .fill(p.bg_base)
                 .sticky_top(0.0)
                 .child(header)
                 .child(fade),
@@ -330,7 +324,8 @@ fn enable_all_options(options: Vec<(String, String)>) -> Vec<(String, String, bo
 #[inline(never)]
 fn select_trigger_face(p: &Pal, key: &str, label: &str, options: &[(String, String, bool)], current: &str, open: bool) -> El {
     let shown = options.iter().find(|(id, _, _)| id == current).map_or_else(String::new, |(_, l, _)| l.clone());
-    Select::new(key.to_owned(), &[shown.as_str()]).current(Some(&shown)).label(label.to_owned()).open(open).trigger(&kit(p))
+    let select = Select::new(key.to_owned(), &[shown.as_str()]).current(Some(&shown)).label(label.to_owned());
+    opencode_ui::widgets::select_trigger(p, select, open)
 }
 
 /// Desktop's `Select` in a settings row.
@@ -608,7 +603,7 @@ pub fn ghost_button<H: SettingsHost + 'static>(
     attach_ghost_press::<H>(b, Box::new(press))
 }
 
-/// [`ghost_button`] as a menu's trigger: while its menu is open it keeps the pressed fill.
+/// 可展开菜单的轻量按钮。
 #[allow(clippy::too_many_arguments)]
 pub fn ghost_menu_button<H: SettingsHost + PopupHost + 'static>(
     p: &Pal,
@@ -627,8 +622,8 @@ pub fn ghost_menu_button<H: SettingsHost + PopupHost + 'static>(
 
 #[inline(never)]
 fn ghost_face(p: &Pal, key: &str, label: &str, glyph: Option<&'static Icon>, muted: bool, enabled: bool, open: bool) -> El {
-    let ink = if muted && !open { p.muted } else { p.text };
-    let glyph_ink = if open { p.icon } else { p.icon_muted };
+    let ink = p.row_ink(open, if muted { p.muted } else { p.text });
+    let glyph_ink = p.row_ink(open, p.icon_muted);
     let b = row()
         .key(key.to_owned())
         .role("button")
@@ -645,10 +640,8 @@ fn ghost_face(p: &Pal, key: &str, label: &str, glyph: Option<&'static Icon>, mut
         // `[data-component="button-v2"][data-variant="ghost|ghost-muted"]:disabled` (`button.css:256-297`).
         return b.disabled(true).opacity(0.5).hit().cursor(rune::Cursor::NotAllowed);
     }
-    // `button.css:242-254, 273-287`: `[data-expanded]` suppresses `:hover` so an open menu trigger
-    // does not double-composite the hover wash over `simple-overlay-pressed`.
-    let b = b.focus_default(p);
-    if open { b.fill(p.pressed) } else { b.hover(p.hover).press(p.pressed) }
+    let b = b.focus_default(p).fill(p.row_fill(open)).hover(p.row_hover(open));
+    if open { b } else { b.press(p.pressed) }
 }
 
 /// `SettingsSearchEmpty`: centred "No results for" and the query in quotes (`search.css:62-66`).
@@ -752,7 +745,7 @@ pub fn revealed(p: &Pal, lit: Option<bool>, inset: f32, row: El) -> El {
         .key("search-reveal")
         .pin(Some(-inset), Some(0.0), Some(-inset), Some(0.0))
         .radius(6.0)
-        .fill(p.layer3)
+        .fill(p.row_active)
         .opacity(if lit == Some(true) { 1.0 } else { 0.0 })
         .opacity_motion(if lit == Some(true) { rune::Anim::INSTANT } else { fade.into() });
     col().w_full().child(mark).child(row)

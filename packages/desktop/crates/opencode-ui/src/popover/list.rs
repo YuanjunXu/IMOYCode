@@ -285,13 +285,13 @@ impl List {
     }
 
     /// The model dialog's list (`select-dialog.css:98-187`): no room above its first header,
-    /// every header sticking for the whole list on `bg-base`, the next sliding over it, the rows
+    /// every header sticking on the dialog surface, the next sliding over it, the rows
     /// fading in a 16 point band under the stuck one by how far they've scrolled beneath it and
     /// over 24 points at the list's bottom, and `MenuScroll`'s thumb.
     pub fn stuck_headers(mut self, p: &Pal) -> Self {
         self.h -= self.top;
         self.top = 0.0;
-        self.stuck = Some(Stuck { fill: p.bg_base, bar: rune_kit::ScrollBarStyle::menu_scroll(p.border_muted, p.q.border_strong) });
+        self.stuck = Some(Stuck { fill: p.popup_fill(p.bg_base), bar: rune_kit::ScrollBarStyle::menu_scroll(p.border_muted, p.q.border_strong) });
         self
     }
 

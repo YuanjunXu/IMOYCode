@@ -162,7 +162,7 @@ options.renderMain = function (cb, view, d) {
         w: 220,
         pad: 2,
         radius: 6,
-        fill: "surface-1",
+        fill: "surface-popup",
         shadow: "floating",
     }, items);
 };
@@ -206,7 +206,7 @@ options.renderMore = function (cb, view, d) {
         mr: 2,
         pad: 2,
         radius: 6,
-        fill: "surface-1",
+        fill: "surface-popup",
         shadow: "floating",
     }, items);
 };

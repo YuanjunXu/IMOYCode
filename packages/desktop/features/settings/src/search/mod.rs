@@ -299,7 +299,18 @@ fn build_index(s: &dyn SettingsHost, inputs: &cache::IndexInputs<'_>) -> Vec<Ent
         add(Page::General, "terminal-marks-pwsh", key!("rune.settings.general.row.terminalMarks.search"), None, None, "terminal shell integration prompt marks osc 133 powershell pwsh cmd git bash wsl");
     }
     add(Page::General, "terminal-placement", key!("rune.settings.general.row.terminalPlacement.title"), None, Some(key!("rune.settings.general.row.terminalPlacement.description")), "terminal dock side bottom");
-    if pages::experimental::mcp_apps_visible(s) {
+    use pages::experimental::{ServerFlag, flag_value};
+    if flag_value(s, ServerFlag::HomeMemory).is_some() {
+        add(
+            Page::Experimental,
+            "settings-home-memory",
+            key!("rune.settings.experimental.row.homeMemory.title"),
+            None,
+            Some(key!("rune.settings.experimental.row.homeMemory.description")),
+            "home_memory long term memory automatic update",
+        );
+    }
+    if flag_value(s, ServerFlag::McpApps).is_some() {
         add(
             Page::Experimental,
             "settings-mcp-apps",

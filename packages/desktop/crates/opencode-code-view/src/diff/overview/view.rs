@@ -476,7 +476,7 @@ fn build_tooltip(
             .px(7.0)
             .py(4.0)
             .radius(6.0)
-            .fill(p.layer1)
+            .fill(p.popup_fill(p.layer1))
             .elevate(p.floating)
             .child(content),
     )

@@ -247,8 +247,7 @@ fn project_row_inner(s: &App, p: &Pal, server: &ServerKey, proj: &model::Project
     })
 }
 
-/// A small ghost-muted IconButton: 20 pt, `rounded-[4px]`, the 16 pt icon in icon-muted, the
-/// overlay hovered and the pressed overlay (with icon-base) pressed or while its menu is open.
+/// 项目行的图标按钮，菜单展开时保持选中。
 pub(crate) fn icon_button(p: &Pal, key: &str, label: &str, glyph: &'static Icon, expanded: Option<bool>) -> El {
     let open = expanded == Some(true);
     let mut b = el()
@@ -258,9 +257,9 @@ pub(crate) fn icon_button(p: &Pal, key: &str, label: &str, glyph: &'static Icon,
         .size(20.0, 20.0)
         .radius(4.0)
         .center()
-        .child(icon(glyph, 16.0).color(if open { p.icon } else { p.icon_muted }));
+        .child(icon(glyph, 16.0).color(p.row_ink(open, p.icon_muted)));
     if let Some(exp) = expanded { b = b.expanded(exp); }
-    if open { b.fill(p.pressed) } else { b.hover(p.hover).press(p.pressed) }
+    b.fill(p.row_fill(open)).hover(p.row_hover(open)).press(p.pressed)
 }
 
 /// `ProjectMenuItems`: New session, Import session, Edit project, Reveal in File Explorer (a
@@ -391,20 +390,18 @@ fn picker_label(selected: Option<&model::Project>, scoped: Option<&str>) -> Stri
     selected.map(|proj| proj.name.as_str()).or(scoped).unwrap_or(t!("home.projects.all")).to_owned()
 }
 
-/// The narrow window's projects dropdown (`home-projects-dropdown`): 40 tall and full width,
-/// `px-1.5 gap-2`, bg-base going to layer-01 hovered; the selected project's avatar (a small
-/// folder for all of them), its name, and a small chevron in icon-muted.
+/// 窄窗口的项目选择器。
 pub(super) fn dropdown_trigger(s: &App, p: &Pal, selected: Option<&model::Project>) -> El {
     let open = s.project_state.home_menu_open;
     let scoped = scoped_server(s, selected);
     let lead = match selected {
         Some(proj) => crate::icons::badge(s, p, Some(proj), &proj.name),
-        None => icon(if scoped.is_some() { &ic::SERVER } else { &ic::FOLDER }, 16.0).color(p.text),
+        None => icon(if scoped.is_some() { &ic::SERVER } else { &ic::FOLDER }, 16.0).color(p.row_ink(open, p.text)),
     };
     let label = picker_label(selected, scoped.as_deref());
     // With several servers, the focused one's name under it, muted at 70%
     // (`leading-[var(--line-height-compact)]`); not when the first line already names it.
-    let name = text(label).key("name").font(UI).color(p.text).truncate().dir(rune::Direction::Auto);
+    let name = text(label).key("name").font(UI).color(p.row_ink(open, p.text)).truncate().dir(rune::Direction::Auto);
     let server = (scoped.is_none() && s.kernel.slots.get(&crate::projects::HOME_STATE).servers.len() > 1).then(|| {
         let key = crate::projects::home::server(s);
         s.kernel.slots.get(&crate::projects::HOME_STATE).servers.iter().find(|v| v.key == key).map(|v| text(v.label.clone()).key("server").font(UI).color(p.muted).opacity(0.7).truncate().dir(rune::Direction::Auto))
@@ -422,8 +419,8 @@ pub(super) fn dropdown_trigger(s: &App, p: &Pal, selected: Option<&model::Projec
         .center_y()
         .radius(6.0)
         .focus_inset(p)
-        .fill(if open { p.layer1 } else { p.bg_base })
-        .hover(p.layer1)
+        .fill(p.row_fill(open))
+        .hover(p.row_hover(open))
         .on_layout_tx(|s: &mut App, r: [f32; 4], tx: &mut Tx| {
             if (s.project_state.trigger_w - r[2]).abs() > 0.5 {
                 s.project_state.trigger_w = r[2];
@@ -437,7 +434,7 @@ pub(super) fn dropdown_trigger(s: &App, p: &Pal, selected: Option<&model::Projec
         })
         .child(lead)
         .child(labels)
-        .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted))
+        .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.row_ink(open, p.icon_muted)))
 }
 
 /// Consolidated navigation's compact project picker at the end of Home's search field
@@ -449,7 +446,7 @@ pub(super) fn scope_trigger(s: &App, p: &Pal, selected: Option<&model::Project>)
     let label = picker_label(selected, scoped.as_deref());
     let lead = match selected {
         Some(proj) => Some(crate::icons::badge(s, p, Some(proj), &proj.name)),
-        None => scoped.is_some().then(|| icon(&ic::SERVER, 16.0).color(p.icon_muted)),
+        None => scoped.is_some().then(|| icon(&ic::SERVER, 16.0).color(p.row_ink(open, p.icon_muted))),
     };
     row()
         .key("home-projects-trigger")
@@ -468,19 +465,19 @@ pub(super) fn scope_trigger(s: &App, p: &Pal, selected: Option<&model::Project>)
         .radius(4.0)
         .preserve_focus_on_press(true)
         .focus_inset(p)
-        .fill(if open { p.pressed } else { rune::Color::TRANSPARENT })
-        .hover(if open { rune::Color::TRANSPARENT } else { p.hover })
+        .fill(p.row_fill(open))
+        .hover(p.row_hover(open))
         .hover_group()
         .on_press(|s: &mut App, tx: &mut Tx| {
             tx.instant();
             s.project_state.home_menu_open = !s.project_state.home_menu_open;
         })
         .children(lead)
-        .child(text(label).key("name").font(UI).color(if open { p.text } else { p.muted }).group_color(p.text).truncate().dir(rune::Direction::Auto))
-        .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted))
+        .child(text(label).key("name").font(UI).color(p.row_ink(open, p.muted)).group_color(p.row_ink(open, p.text)).truncate().dir(rune::Direction::Auto))
+        .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.row_ink(open, p.icon_muted)))
 }
 
-/// The dropdown's popover: as wide as its trigger and 6 below it, `rounded-[10px] bg-base p-1.5`,
+/// The dropdown's popover: as wide as its trigger and 6 below it, `rounded-[10px] p-1.5`,
 /// the floating elevation; All projects, the project rows, then Add project.
 pub(crate) fn home_projects_popover(s: &App, p: &Pal) -> Option<[El; 2]> {
     if s.route != Route::Home || !s.project_state.home_menu_open {
@@ -527,7 +524,7 @@ pub(crate) fn home_projects_popover(s: &App, p: &Pal) -> Option<[El; 2]> {
         .w(width)
         .padding(6.0)
         .radius(10.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .elevate(p.floating)
         .transition(rune::Transition::none())
         .motion(Spring::NONE)

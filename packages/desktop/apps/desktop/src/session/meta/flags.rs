@@ -77,7 +77,7 @@ pub(crate) fn poll(s: &mut App, tx: &mut rune::Tx) -> bool {
     // New session needs the server default's no_project flag in every tab layout.
     apply(s, Event::EnsureDefault(server.clone()), Some(tx));
     if settings_open {
-        // Settings reads the server's default-location flags (the MCP Apps toggle).
+        // Settings reads the server's default-location flags.
         apply(s, Event::Ensure { server, raw_dir: None }, Some(tx));
         finish(s, stamp, false);
         return false;
@@ -191,10 +191,10 @@ pub(crate) fn full_codemode(s: &App, session: &str) -> bool {
     flag(s, session, "full_codemode")
 }
 
-/// State of boolean flag `name` at `server`'s default location: `None` while loading,
+/// State of boolean flag `name` at `server`'s default location: `None` while loading or unsupported,
 /// `Some(enabled)` once loaded (`flags.list() !== undefined`).
 pub(crate) fn server_flag_state(s: &App, server: &ServerKey, name: &str) -> Option<bool> {
-    Some(s.kernel.slots.get(&FLAGS).flags_for(server, None)?.get(name).copied().unwrap_or(false))
+    s.kernel.slots.get(&FLAGS).flags_for(server, None)?.get(name).copied()
 }
 
 /// Whether any listed server (or the active server) reports boolean flag `name` at its default

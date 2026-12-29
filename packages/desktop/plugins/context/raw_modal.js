@@ -671,7 +671,7 @@ function rawDialog(env, view) {
                 ui.row({ w: "full", grow: 1, minH: 0, gap: 18 }, [
                     railNode,
                     ui.col(
-                        { w: "full", grow: 1, minW: 0, h: "full", radius: 8, fill: "surface-1", border: "border-weak", borderWidth: 0.5, pad: 0.5 },
+                        { w: "full", grow: 1, minW: 0, h: "full", radius: 8, fill: "surface-popup", border: "border-weak", borderWidth: 0.5, pad: 0.5 },
                         S.compact([
                             readerHeader,
                             sel && ui.box({ w: "full", h: 0.5, fill: "border-weak", shrink: false }),

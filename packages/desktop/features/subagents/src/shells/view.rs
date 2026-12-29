@@ -695,7 +695,7 @@ fn build_panel_frame(knobs: &Knobs, p: &Pal, id: &str, label: &'static str, head
         .w(panel_width())
         .padding(PANEL_PAD)
         .radius(PANEL_RADIUS)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.floating)
         .clip_soft(0.0)
         .transition(session_view::popover::motion::transition(knobs, rune::Side::Top, rune::Align::Start))

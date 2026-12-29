@@ -236,14 +236,15 @@ fn build_item_opt(
         .danger(i.danger)
         .disabled(!i.enabled)
         .medium(i.medium);
-    let ink = if i.danger { p.danger } else { p.text };
+    let selected = (is_active || i.checked) && i.enabled && !i.danger;
+    let ink = if i.danger { p.danger } else { p.row_ink(selected, p.text) };
     // Menu items draw Desktop's `<Icon>` at its default `size="normal"` (16 pt, `icon.tsx:59`).
     let o = match &i.glyph {
-        Some(Glyph::Ink(g)) if card => o.lead(icon(g, 16.0).color(p.icon_muted)),
+        Some(Glyph::Ink(g)) if card => o.lead(icon(g, 16.0).color(p.row_ink(selected, p.icon_muted))),
         Some(Glyph::Ink(g)) => o.lead(icon(g, 16.0).color(ink)),
         Some(Glyph::Weak(g)) => o.lead(
             icon(*g, 14.0)
-                .color(crate::palette::token(p.dark, "icon-weak-base").unwrap_or(p.icon_faint)),
+                .color(p.row_ink(selected, crate::palette::token(p.dark, "icon-weak-base").unwrap_or(p.icon_faint))),
         ),
         Some(Glyph::App(id)) => match named_app_icon(id, p.dark) {
             Some(g) => o.lead(icon(g, 16.0)),
@@ -253,7 +254,7 @@ fn build_item_opt(
             row()
                 .size(16.0, 16.0)
                 .center()
-                .child(icon(*g, 16.0).color(p.icon_muted)),
+                .child(icon(*g, 16.0).color(p.row_ink(selected, p.icon_muted))),
         ),
         Some(Glyph::Status(ind)) => {
             let mark = custom_glyph.unwrap_or_else(|| rows::status_mark(p, *ind));

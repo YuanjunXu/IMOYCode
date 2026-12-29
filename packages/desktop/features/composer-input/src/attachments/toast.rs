@@ -95,7 +95,7 @@ fn card_shell(p: &Pal, content_shows: bool, rows: Vec<El>) -> El {
         .role("status")
         .padding(12.0)
         .radius(8.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.floating)
         .transition(Transition::none())
         .motion(Spring::NONE)

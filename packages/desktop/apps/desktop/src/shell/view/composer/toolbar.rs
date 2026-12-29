@@ -293,6 +293,21 @@ fn items_inner(
     let hidden = |el: El| crate::add_menu::shell_hidden(s, el);
     let mut out = vec![crate::add_menu::trigger(s, p)];
     out.extend(agent.map(hidden));
+    let actions = (!s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell())
+        .then(|| {
+            // An open queued prompt's other delivery steers it, whether or not a turn runs
+            // (`editor.tsx:1430-1440`).
+            let editing = editing_ready;
+            let steer = editing || s.settings.follow_up == crate::settings::FollowUp::Queue;
+            (queues || editing)
+                .then(|| crate::queue::alternate_hint_for_room::<App>(p, "room", s.layout.narrow.sm(), steer, has_queue))
+                .flatten()
+        })
+        .flatten();
+    if !s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
+        out.extend(crate::plugin_host::composer_toolbar_slots(s, p, s.layout.narrow.sm()));
+    }
+    out.push(spacer().key("room").h(28.0).min_w(0.0).justify_end().center_y().children(actions));
     if meta.presets {
         out.push(hidden(opencode_pickers::presets::view::trigger(s, p, fold.chevrons).shrink().min_w(0.0)));
     } else {
@@ -316,21 +331,6 @@ fn items_inner(
             out.push(hidden(sp));
         }
     }
-    let actions = (!s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell())
-        .then(|| {
-            // An open queued prompt's other delivery steers it, whether or not a turn runs
-            // (`editor.tsx:1430-1440`).
-            let editing = editing_ready;
-            let steer = editing || s.settings.follow_up == crate::settings::FollowUp::Queue;
-            (queues || editing)
-                .then(|| crate::queue::alternate_hint_for_room::<App>(p, "room", s.layout.narrow.sm(), steer, has_queue))
-                .flatten()
-        })
-        .flatten();
-    if !s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
-        out.extend(crate::plugin_host::composer_toolbar_slots(s, p, s.layout.narrow.sm()));
-    }
-    out.push(spacer().key("room").h(28.0).min_w(0.0).justify_end().center_y().children(actions));
     out
 }
 

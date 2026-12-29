@@ -184,7 +184,7 @@ function mainView(env, v, m) {
             w: "full",
             maxH: 220,
             radius: 8,
-            fill: "bg-base",
+            fill: "bg-popup",
             shadow: "raised",
             scrollY: true,
             clip: true,

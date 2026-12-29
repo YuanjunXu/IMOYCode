@@ -250,7 +250,7 @@ pub(super) fn list_row(
         let id = ses.id.clone();
         let hover_id = id.clone();
         let nav = Rc::clone(nav_ids);
-        let parts = Parts::of_meta(s, p, ses, &meta, labels_w, show_project, stacked, ROW_GAP);
+        let parts = Parts::of_meta(s, p, ses, &meta, labels_w, show_project, stacked, ROW_GAP, p.text);
         let mut r = row()
             .key(row_key)
             .role("button")
@@ -356,6 +356,7 @@ impl Parts {
         show_project: bool,
         stacked: bool,
         gap: f32,
+        title_ink: rune::Color,
     ) -> Parts {
         let avatar = avatar(s, p, meta.project, &meta.name, meta.open, meta.unread);
         // `max-w-[min(70%,480px)] flex-[0_1_auto]` beside the project, else the whole room.
@@ -363,7 +364,7 @@ impl Parts {
         // row's far end right to left.
         // Stacked on a narrow window, the two labels take 16 pt lines (`view.css`'s mobile rule).
         let (title_font, project_font) = if stacked { (HOME_MED.lh(16.0), HOME.lh(16.0)) } else { (HOME_MED, HOME) };
-        let title = text(title_of(ses)).font(title_font).color(p.text).truncate().shrink().min_w(0.0).dir(rune::Direction::Auto);
+        let title = text(title_of(ses)).font(title_font).color(title_ink).truncate().shrink().min_w(0.0).dir(rune::Direction::Auto);
         // The room after the title grows; the name keeps to its start, beside the title, whichever way it
         // reads (a left-to-right name in a right-to-left row would otherwise sit at the row's far end).
         let project_el = show_project.then(|| {

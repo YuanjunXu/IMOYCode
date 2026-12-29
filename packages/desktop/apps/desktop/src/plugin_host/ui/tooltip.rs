@@ -665,7 +665,7 @@ fn build_card(p: &Pal, tip: PendingTooltip) -> El {
         .px(px + 2.0)
         .py(py + 2.0)
         .radius(6.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.floating)
         .transition(Transition::none())
         .motion(Spring::NONE)

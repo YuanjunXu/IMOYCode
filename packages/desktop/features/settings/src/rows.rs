@@ -2,12 +2,11 @@
 
 use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
-use opencode_ui::palette::{Pal, kit};
+use opencode_ui::palette::Pal;
 use opencode_ui::popup::PopupHost;
 use opencode_ui::virtual_key::{with_prefixed_key, with_stack_key_parts};
 use opencode_ui::widgets;
 use rune::{Color, Direction, El, Shadow, TextStyle, Tx, col, el, icon, row, rule, text};
-use rune_kit::Switch;
 use rune_theme_opencode::icons as ic;
 
 use crate::host::SettingsHost;
@@ -33,14 +32,12 @@ pub fn settings_card<'a, K: AsRef<str>, D: AsRef<str>>(p: &Pal, key: &str, items
     list(p, key, items.into_iter().map(|(k, title, description, control)| setting(p, k.as_ref(), title, description.as_ref(), control)).collect())
 }
 
-/// `[data-component="settings-list"]`: a `layer-01` card with 8 pt corners, 20 pt in from each
-/// side and a 0.5 pt `border-muted` ring inside; its rows split by `settings-row`'s 0.5 px
-/// `border-base` bottom border, which takes a device pixel.
+/// 设置项列表沿用面板底色，用边框和分隔线区分各行。
 #[inline(never)]
 pub fn list(p: &Pal, key: &str, rows: Vec<El>) -> El {
     let n = rows.len();
     rows.into_iter().enumerate().fold(
-        col().key(key).w_full().px(20.0).radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border_muted)),
+        col().key(key).w_full().px(20.0).radius(8.0).box_shadow(Pal::ring_in(p.border_muted)),
         |l, (i, r)| l.child(r).children((i + 1 < n).then(|| rule(0.5, p.border))),
     )
 }
@@ -141,10 +138,13 @@ pub(crate) fn open_external(host: &mut dyn SettingsHost, url: &str, tx: &mut Tx)
     host.open_external(url, tx);
 }
 
-/// Desktop's switch in a settings row (`switch.css`, compact, as the web draws it), with the 4 pt
-/// padding a row gives it, named by the row's `title` and described by `about`.
+/// 设置行的开关沿用该行的标题和说明。
 pub fn switch(p: &Pal, key: &str, on: bool) -> El {
-    Switch::new(on).web().build(&kit(p)).key(key).padding(4.0).labelled_by("title").described_by("about")
+    switch_with_disabled(p, key, on, false)
+}
+
+pub fn switch_with_disabled(p: &Pal, key: &str, on: bool, disabled: bool) -> El {
+    widgets::basic_switch(p, on, disabled).build().key(key).padding(4.0).labelled_by("title").described_by("about")
 }
 
 /// `--v2-elevation-button-neutral`: a drop and the 0.5px ring outside the button, and in dark the

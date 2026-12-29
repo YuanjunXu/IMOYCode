@@ -562,7 +562,7 @@ fn bar_shell(p: &Pal, key: &'static str, role: &'static str, label: &'static str
         .gap(6.0)
         .center_y()
         .radius(6.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .box_shadow(Pal::ring_out(p.border))
         .child(icon(&MAGNIFYING_GLASS, 16.0).color(p.icon_muted))
 }

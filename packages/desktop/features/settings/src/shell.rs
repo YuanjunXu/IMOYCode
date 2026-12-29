@@ -193,6 +193,9 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn ShellViewOps, p: &Pal, (width, hei
         .min_w(0.0)
         .clip_corners([SHELL_RADIUS; 4]);
     let mut page = col().key("settings-content").w_full().min_w(0.0);
+    if resolved == Page::About {
+        page = page.min_h_frac(0.9).justify_center();
+    }
     if !narrow && tabpanel_visible(s) {
         let has_tab = matches!(resolved, Page::Project(..))
             || page_in_groups(s, &resolved, frame.plugin_pages(s));
@@ -209,7 +212,6 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn ShellViewOps, p: &Pal, (width, hei
             field = field.child(ops.search_results(p, &frame.search_snapshot()).max_h((height - 96.0).max(120.0)));
         }
         panel = panel
-            .fill(p.bg_base)
             .child(ops.narrow_bar(p, inset, &frame))
             .child(col().key("settings-sidebar").w_full().px(inset).py(8.0).child(field));
         root
@@ -238,12 +240,12 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn ShellViewOps, p: &Pal, (width, hei
 }
 
 pub fn panel_frame(p: &Pal) -> El {
-    col().h_full().min_h(0.0).border(1.0, p.border).border_layout().radius(SHELL_RADIUS)
+    col().h_full().min_h(0.0).fill(p.bg_base).border(1.0, p.border).border_layout().radius(SHELL_RADIUS)
 }
 
 pub fn sidebar_frame(p: &Pal, width: f32) -> El {
     let w = if width > 0.0 { SIDEBAR_WIDTH.min(width + 2.0 * SHELL_GAP - MIN_CONTENT_WIDTH) } else { SIDEBAR_WIDTH };
-    panel_frame(p).fill(p.bg_base).w(w - SHELL_GAP).px(9.0).pt(11.0).pb(9.0)
+    panel_frame(p).w(w - SHELL_GAP).px(9.0).pt(11.0).pb(9.0)
 }
 
 /// Isolates non-plugin Settings pages inside `rune::region_with("settings-content-body", ...)`
@@ -316,15 +318,11 @@ fn content_region_inputs(s: &dyn SettingsHost, p: &Pal, page: &Page, frame: &Fra
         )
             .hash(&mut h),
         Page::Experimental => opencode_ui::keymap::overrides::version().hash(&mut h),
-        Page::About => {
-            let info = s.about_info();
-            (
-                &info.version,
-                info.other_contributors,
-                opencode_ui::scroller::gutter("settings-about-notices") > 0.0,
-            )
-                .hash(&mut h);
-        }
+        Page::About => (
+            s.about_info().version,
+            opencode_ui::scroller::gutter("settings-about-notices") > 0.0,
+        )
+            .hash(&mut h),
         _ => {}
     }
     h.finish()
@@ -502,7 +500,7 @@ fn back_button<H: SettingsHost + 'static>(p: &Pal, project: bool, narrow: bool) 
         .help_keys([t!("common.key.esc")])
         .center_y()
         .hover_group_focus()
-        .hover(p.layer1)
+        .hover(p.hover)
         .on_press(move |s: &mut H, tx: &mut Tx| press_back(s, project, tx))
         .child(icon(&ic::ARROW_LEFT, if narrow { 16.0 } else { 17.0 }).mirror_in_rtl().color(p.muted).group_color(p.text))
         .child(text(words).font(TAB).color(p.muted).group_color(p.text).shrink().min_w(0.0).truncate())
@@ -534,6 +532,7 @@ fn narrow_bar<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, inset: f32,
     let is_project = matches!(s.settings_pages().page, Page::Project(..));
     let show_back = is_project || !s.is_settings_window();
     let current = label_with(s, &s.settings_pages().page, frame);
+    let open = s.popup().open_at("settings-mobile-menu");
     let trigger = row()
         .key("settings-mobile-menu")
         .role("button")
@@ -543,17 +542,17 @@ fn narrow_bar<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, inset: f32,
         .gap(6.0)
         .center_y()
         .radius(6.0)
-        .fill(p.bg_base)
+        .fill(p.row_fill(open))
         .box_shadow(Pal::ring_out(p.ring))
         .focus_default(p)
-        .hover(p.hover)
+        .hover(p.row_hover(open))
         .press(p.pressed)
         .menu_button("settings-mobile-menu", |s: &mut H, tx: &mut Tx| {
             let menu = build_narrow_menu(s);
             popup::open(s, menu, "settings-mobile-menu", tx, |s: &mut H, picked, tx| pick_narrow_page(s, picked, tx));
         })
-        .child(text(current).font(TAB).color(p.text))
-        .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted));
+        .child(text(current).font(TAB).color(p.row_ink(open, p.text)))
+        .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.row_ink(open, p.icon_muted)));
     let actions = row()
         .key("settings-mobile-actions")
         .center_y()

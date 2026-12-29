@@ -29,8 +29,8 @@ pub(super) struct SheetPal {
 impl SheetPal {
     pub(super) fn new(p: &Pal) -> Self {
         let mixer = if p.dark { Color::WHITE } else { Color::BLACK };
-        let bg = p.code_bg;
-        let chrome = crate::palette::over(bg, mixer, if p.dark { 0.035 } else { 0.03 });
+        let bg = p.popup_fill(p.code_bg);
+        let chrome = p.popup_fill(crate::palette::over(bg, mixer, if p.dark { 0.035 } else { 0.03 }));
         let gutter_rule = opencode_ui::palette::flat(if p.forced { p.border } else { p.border_muted }, chrome);
         let err_bg = opencode_ui::palette::over(bg, p.danger, if p.dark { 0.10 } else { 0.06 });
         let err_gutter = opencode_ui::palette::over(err_bg, p.danger, if p.dark { 0.08 } else { 0.06 });

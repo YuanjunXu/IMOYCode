@@ -12,7 +12,7 @@ use opencode_kit::json::lenient::{
     Atom, KeyStr, StrictIgnored, lenient_arms, map_visitor, seq_visitor, strict_drain_map,
     strict_drain_seq,
 };
-use opencode_kit::model::{Model, ModelGroupName, ModelInputs, ModelPromotion, ModelRef, ModelSpeed};
+use opencode_kit::model::{Model, ModelGroupName, ModelInputs, ModelKind, ModelPromotion, ModelRef, ModelSpeed};
 use rustc_hash::{FxHashMap, FxHashSet};
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::Value;
@@ -482,6 +482,7 @@ map_fields!('de, WireExperimental, |map, out| {
 #[derive(Default)]
 struct WireModel {
     id: Option<String>,
+    kind: ModelKind,
     provider_id: Option<String>,
     provider_fallback: Option<String>,
     group: Option<String>,
@@ -519,6 +520,7 @@ impl<'de> de::DeserializeSeed<'de> for WireModelSeed {
                 while let Some(k) = map.next_key::<KeyStr<'de>>()? {
                     match &*k {
                         "id" => m.id = map.next_value::<Atom<'de>>()?.into_string(),
+                        "type" => m.kind = ModelKind::from_wire(map.next_value::<Atom<'de>>()?.as_str().unwrap_or_default()),
                         "providerID" => m.provider_id = map.next_value::<Atom<'de>>()?.into_string(),
                         "provider" => m.provider_fallback = map.next_value::<Atom<'de>>()?.into_string(),
                         "group" if self.0 => m.group = map.next_value::<Atom<'de>>()?.into_string(),
@@ -603,6 +605,7 @@ impl<'de> Visitor<'de> for ModelsVisitor<'_> {
         let fixture = matches!(self.mode, ModelParseMode::Fixture);
         let cap = seq.size_hint().unwrap_or(0);
         let mut models = Vec::with_capacity(cap);
+        let mut other = Vec::new();
         let mut listed_aux = Vec::with_capacity(if fixture { 0 } else { cap });
         let (mut meta_updates, mut variant_pool) = (Vec::new(), Vec::new());
         let (mut speeds, mut promotions, mut families) = (
@@ -619,6 +622,21 @@ impl<'de> Visitor<'de> for ModelsVisitor<'_> {
         };
 
         while let Some(entry) = seq.next_element_seed(WireModelSeed(fixture))? {
+            if entry.kind != ModelKind::Chat {
+                if entry.disabled || entry.deprecated { continue; }
+                let Some(id) = entry.id.as_deref().filter(|id| !id.is_empty()) else { continue };
+                let Some(provider) = entry.provider_id.as_deref().or(entry.provider_fallback.as_deref()) else { continue };
+                let group = match self.mode {
+                    ModelParseMode::Live { names, .. } => names.get(provider).map_or(provider, String::as_str),
+                    ModelParseMode::Fixture => entry.group.as_deref().unwrap_or(provider),
+                };
+                let name = entry.name.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(id);
+                let mut model = Model::new(provider, id, intern_group(&mut groups, group), name)
+                    .with_free(provider == "opencode" && entry.cost.array_input_free);
+                model.kind = entry.kind;
+                other.push(model);
+                continue;
+            }
             let speed = entry.exp_speed.or(entry.top_speed).flatten();
             let promotion = entry.exp_promotion.or(entry.top_promotion).flatten();
             let family_arc = entry.family.as_deref().map(|fam| {
@@ -700,6 +718,7 @@ impl<'de> Visitor<'de> for ModelsVisitor<'_> {
             let hidden_flags = compute_hidden(&models, &listed_aux, now);
             for (m, hidden) in models.iter_mut().zip(hidden_flags) { m.set_hidden(hidden); }
         }
+        models.extend(other);
         Ok(Some(ParsedModels::from_streamed(models, meta_updates, speeds, promotions, families, self.providers_cid)))
     }
 }

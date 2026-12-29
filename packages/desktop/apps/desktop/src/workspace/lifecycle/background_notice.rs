@@ -317,7 +317,7 @@ fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .role("dialog")
         .label(title)
         .radius(12.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.overlay)
         .modal_tx(true, |s: &mut App, tx: &mut Tx| choose(s, Choice::Quit, tx))
         .child(inner);

@@ -199,7 +199,7 @@ fn shell_card(p: &Pal, title: &str, body: Option<&str>, content: Vec<El>) -> El 
         .role("dialog")
         .label(title.to_owned())
         .radius(6.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.overlay)
         .modal_tx(true, |s: &mut App, tx: &mut Tx| dismiss(s, tx))
         .child(inner)

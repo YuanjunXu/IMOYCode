@@ -324,7 +324,7 @@ fn view_bars_inner(s: &dyn BrowserSurfaceHost, ops: &dyn ops::BarsOps, p: &Pal, 
             p,
             row()
                 .role("alertdialog").label_static(t!("rune.browser.prompt.perm.label"))
-                .w_full().min_h(40.0).px(12.0).py(8.0).gap(12.0).center_y().fill(p.layer1)
+                .w_full().min_h(40.0).px(12.0).py(8.0).gap(12.0).center_y().fill(p.popup_fill(p.layer1))
                 .child(icon(&ic::GLOBE, 16.0).color(p.icon_muted))
                 .child(msg_col)
                 .child(actions),

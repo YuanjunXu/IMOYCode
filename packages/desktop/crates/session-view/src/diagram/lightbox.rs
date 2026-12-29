@@ -277,6 +277,7 @@ fn drag(s: &mut dyn ops::LightboxOps, d: &mut Drag, tx: &mut Tx) {
 #[inline(never)]
 fn lightbox_body(
     diagrams: &super::Diagrams,
+    p: &Pal,
     shell: [f32; 4],
     file_target: &dyn Fn(&str) -> Option<[f32; 4]>,
     spring_of: &dyn Fn() -> Spring,
@@ -306,7 +307,7 @@ fn lightbox_body(
             .absolute(card[0], card[1])
             .size(card[2], card[3])
             .radius(6.0)
-            .fill(drawing.surface)
+            .fill(p.popup_fill(drawing.surface))
             .border(0.5, drawing.surface_border)
             .clip_rounded(6.0)
             .motion(spring)
@@ -354,7 +355,7 @@ pub fn view<S: TimelineHost>(s: &S, p: &Pal, cx: &Cx<S>) -> Vec<El> {
         return Vec::new();
     };
     let shell = cx.layout("zoomed").or_else(|| cx.layout("window")).unwrap_or([0.0, 0.0, 1280.0, 820.0]);
-    let Some(body) = lightbox_body(s.diagrams(), shell, &|key| cx.window_layout(key), &|| flight(s)) else {
+    let Some(body) = lightbox_body(s.diagrams(), p, shell, &|key| cx.window_layout(key), &|| flight(s)) else {
         return Vec::new();
     };
     let body = body.on_layout_tx(|s: &mut S, _, tx| {

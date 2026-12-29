@@ -329,7 +329,7 @@ fn dialog_inner(s: &dyn SettingsHost, ops: &dyn NoticesOps, p: &Pal, host_type: 
                 .labelled_by("about-notices-title")
                 .described_by("about-notices-description")
                 .radius(12.0)
-                .fill(p.bg_base)
+                .fill(p.popup_fill(p.bg_base))
                 .elevate(p.overlay),
         )
         .child(inner);

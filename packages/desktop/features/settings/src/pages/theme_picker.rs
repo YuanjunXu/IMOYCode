@@ -14,7 +14,7 @@ use opencode_ui::theme_swatch;
 use opencode_ui::themes;
 use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{
-    Align, Color, Cursor, El, EscapeBand, Key, KeyEvent, Side, TextEdit, TextStyle, Transition, Tx,
+    Align, Cursor, El, EscapeBand, Key, KeyEvent, Side, TextEdit, TextStyle, Transition, Tx,
     WakeKey,
     col, el, icon, row, rule, text,
 };
@@ -275,18 +275,18 @@ fn trigger_shell(p: &Pal, open: bool, committed_id: &str, committed_name: &str) 
         .radius(6.0)
         .cursor(Cursor::Pointer)
         .focus_default(p)
-        .fill(if open { p.hover } else { Color::TRANSPARENT })
-        .hover(p.hover)
-        .press(if open { p.hover } else { p.pressed })
+        .fill(p.row_fill(open))
+        .hover(p.row_hover(open))
+        .press(p.pressed)
         .child(theme_swatch::view(p, swatch))
         .child(
             text(committed_name.to_owned())
                 .font(TRIGGER_TEXT)
-                .color(p.text)
+                .color(p.row_ink(open, p.text))
                 .truncate(),
         )
         .child(opencode_ui::style::turn_icon(
-            icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted).ml(-2.0),
+            icon(&ic::CHEVRON_DOWN, 14.0).color(p.row_ink(open, p.icon_muted)).ml(-2.0),
             if open { std::f32::consts::PI } else { 0.0 },
         ))
 }
@@ -453,14 +453,14 @@ fn popover_portals_inner(
                     .child(
                         text(theme.name.clone())
                             .font(OPTION_TEXT)
-                            .color(p.text)
+                            .color(p.row_ink(active || selected, p.text))
                             .truncate(),
                     ),
             )
             .child(
                 el().size(16.0, 16.0)
                     .center()
-                    .children(selected.then(|| icon(&ic::CHECK, 14.0).color(p.icon_muted))),
+                    .children(selected.then(|| icon(&ic::CHECK, 14.0).color(p.accent_hover))),
             );
             list = list.child(opt);
         }
@@ -486,7 +486,7 @@ fn popover_portals_inner(
             .label_static(t!("settings.general.row.theme.title"))
             .w(304.0)
             .radius(8.0)
-            .fill(p.layer1)
+            .fill(p.popup_fill(p.layer1))
             .elevate(p.floating)
             .transition(Transition::none())
             .motion(rune::Spring::NONE)

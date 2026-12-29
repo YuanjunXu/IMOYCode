@@ -147,7 +147,7 @@ automations.drawer = function (env, session, dark) {
             pad: 2,
             gap: 2,
             radius: 6,
-            fill: dark ? "surface-1" : "bg-base",
+            fill: dark ? "surface-1" : "bg-popup",
             shadow: "raised",
         },
         rows(env, items, false, 44)

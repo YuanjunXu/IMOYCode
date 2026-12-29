@@ -283,7 +283,7 @@ pub fn view<H: SessionMenuHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>) -> Vec<El>
         .role("dialog")
         .label_static(title)
         .radius(6.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.overlay)
         .clip_soft(0.0)
         .modal_tx(true, |s: &mut H, tx: &mut Tx| cancel(s, tx))

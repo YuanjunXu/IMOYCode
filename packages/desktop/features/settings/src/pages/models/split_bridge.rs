@@ -532,13 +532,12 @@ fn fallback_view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, state: L
         .w_full()
         .padding(pad)
         .radius(8.0)
-        .fill(p.layer1)
         .box_shadow(Pal::ring_in(p.border))
         .child(content);
     page(
         p,
         "settings-models-page",
-        header_with(p, t!("settings.models.title"), t!("settings.models.description"), servers::switcher(s, p)),
+        header_with(p, t!("settings.models.title"), t!("rune.settings.models.description"), servers::switcher(s, p)),
         card,
     )
 }

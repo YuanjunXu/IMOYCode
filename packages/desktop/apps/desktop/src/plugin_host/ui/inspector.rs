@@ -418,7 +418,7 @@ fn dialog_shell(p: &Pal, label: String, inner: El) -> El {
         .w_full()
         .h_full()
         .radius(12.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.overlay)
         .modal_tx(true, |s: &mut App, tx: &mut Tx| dismiss(s, tx))
         .child(inner)

@@ -258,7 +258,7 @@ fn fallback_card<S: ToastHost>(
         .padding(12.0)
         .gap(6.0)
         .radius(8.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .border(0.5, p.border_muted)
         .on_background_press(|_: &mut S| {})
         .child(text(entry.title.clone()).font(BODY_MED).color(p.text).wrap_anywhere().w_full())

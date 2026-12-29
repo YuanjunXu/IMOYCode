@@ -234,7 +234,7 @@ fn mention_rows_inner(
                 .padding(4.0)
                 .max_h(180.0)
                 .radius(6.0)
-                .fill(p.layer2)
+                .fill(p.popup_fill(p.layer2))
                 .border(0.5, p.border_muted)
                 .border_layout(),
             col().w_full().gap(4.0).children(rows),

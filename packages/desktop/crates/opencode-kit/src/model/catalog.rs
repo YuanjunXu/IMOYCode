@@ -14,6 +14,37 @@ const FLAG_PAID: u8 = 1 << 3;
 const FLAG_TOOLS: u8 = 1 << 4;
 const FLAG_IS_SPEED: u8 = 1 << 5;
 
+/// 按服务端的用途分类，支持图片输入的对话模型仍属于对话。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ModelKind {
+    Image,
+    Video,
+    Speech,
+    Transcription,
+    Realtime,
+    Embedding,
+    Decision,
+    Other,
+    #[default]
+    Chat,
+}
+
+impl ModelKind {
+    pub fn from_wire(value: &str) -> Self {
+        match value {
+            "chat" | "" => Self::Chat,
+            "image" => Self::Image,
+            "video" => Self::Video,
+            "speech" => Self::Speech,
+            "transcription" => Self::Transcription,
+            "realtime" => Self::Realtime,
+            "embedding" => Self::Embedding,
+            "decision" => Self::Decision,
+            _ => Self::Other,
+        }
+    }
+}
+
 /// Which server protocol transports audio (`packages/core/src/session/model-request.ts`
 /// `AUDIO_APIS`). Chat Completions rejects it even on models that advertise audio.
 #[derive(Clone, Copy, Debug, Default)]
@@ -319,7 +350,7 @@ impl<'a> IntoIterator for &'a ModelVariants {
     }
 }
 
-/// One selectable model from `/api/provider` (`64 B` on 64-bit targets).
+/// One catalog model from `/api/model` (`64 B` on 64-bit targets).
 ///
 /// Stores `"{provider}:{id}"` once in `key` alongside its `colon` split offset (`< u16::MAX` is
 /// exact even if `provider` or `id` contains `:`; providers `>= 65_535 B` use `u16::MAX` and
@@ -329,6 +360,7 @@ impl<'a> IntoIterator for &'a ModelVariants {
 pub struct Model {
     pub key: Box<str>,
     pub name: Box<str>,
+    pub kind: ModelKind,
     /// What the model's group header says: its provider's name from `/api/provider`, or the
     /// provider's id when the server names it nothing better. Shared per provider.
     pub group: ModelGroupName,
@@ -381,6 +413,7 @@ impl Model {
         Self {
             key: key.into_boxed_str(),
             name: name.into(),
+            kind: ModelKind::Chat,
             group: group.into(),
             variants: ModelVariants::EMPTY,
             default_variant: None,
@@ -391,6 +424,9 @@ impl Model {
             flags: 0,
         }
     }
+
+    #[inline]
+    pub fn is_chat(&self) -> bool { self.kind == ModelKind::Chat }
 
     #[inline]
     pub fn provider(&self) -> &str {

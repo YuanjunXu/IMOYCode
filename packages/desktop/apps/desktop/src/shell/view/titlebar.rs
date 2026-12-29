@@ -211,10 +211,9 @@ fn leading_pad(top: bool, caption_row: bool, lights: f32, zoom: f32) -> f32 {
     }
 }
 
-/// A titlebar icon button (`IconButton` ghost-muted large, `!w-9`): 36 × 28, the hover wash,
-/// a press brightening the icon to base ink, and the pressed wash with base ink while `pressed`.
+/// 顶部导航与侧栏共用选中和悬停配色。
 fn nav_button(p: &Pal, key: &str, label: &str, glyph: &'static Icon, pressed: bool) -> El {
-    let b = row()
+    row()
         .key(key.to_owned())
         .role("button")
         .label(label.to_owned())
@@ -222,12 +221,10 @@ fn nav_button(p: &Pal, key: &str, label: &str, glyph: &'static Icon, pressed: bo
         .radius(6.0)
         .focus_inset(p)
         .center()
-        .hover(if pressed { rune::Color::TRANSPARENT } else { p.hover })
-        // `ghost-muted`'s `:active` brightens the icon to `icon-base`; its pressed wash loses to the
-        // hover rule, whose `:not([data-expanded])` makes it the more specific, so the hover wash stays.
-        .press_color(p.icon)
-        .child(icon(glyph, 16.0).color(if pressed { p.icon } else { p.icon_muted }));
-    if pressed { b.fill(p.pressed) } else { b }
+        .fill(p.row_fill(pressed))
+        .hover(p.row_hover(pressed))
+        .press_color(p.row_ink(pressed, p.icon))
+        .child(icon(glyph, 16.0).color(p.row_ink(pressed, p.icon_muted)))
 }
 
 fn automations_button(p: &Pal, open: bool) -> El {
@@ -266,15 +263,15 @@ fn new_button(p: &Pal) -> El {
         .radius(6.0)
         .focus_inset(p)
         .center()
-        .hover(p.hover)
-        // As `nav_button`: pressed, the icon brightens and the hover wash stays.
-        .press_color(p.icon)
+        .fill(p.bg_accent)
+        .hover(p.v2.contrast_hover)
+        .press(p.v2.contrast_pressed)
         .help(t!("command.session.new")).help_keys(crate::keymap::Bind::TabNew.keycaps())
         .matched(NAV_NEW).matched_crop().motion(GLIDE)
         .preserve_focus_on_press(true)
         .on_press(|s: &mut App, tx: &mut Tx| s.new_session(tx))
         .on_secondary_press(|s: &mut App, press: rune::PointerPress, tx: &mut Tx| crate::recently_closed::open(s, press, tx))
-        .child(icon(&ic::PLUS, 16.0).color(p.icon_muted))
+        .child(icon(&ic::PLUS, 16.0).color(p.icon_contrast))
 }
 
 /// A width at which `tabs` titlebar tabs, the gaps between them and the + after them all fit

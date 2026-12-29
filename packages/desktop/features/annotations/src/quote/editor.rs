@@ -514,7 +514,7 @@ fn view_inner(s: &dyn QuoteHost, p: &Pal, ops: &dyn QuoteEditorOps) -> Option<El
                 .absolute(0.0, 0.0).unmirrored().paint_contained_self()
                 .live_offset(place::AT.with(|at| at.smooth(place::spring(s.knobs())))),
         )
-        .w(layout.width).radius(8.0).fill(p.layer1).elevate(p.floating).clip_soft(0.0)
+        .w(layout.width).radius(8.0).fill(p.popup_fill(p.layer1)).elevate(p.floating).clip_soft(0.0)
         // Unmeasured, it lays out unseen, so the field can take focus as it mounts.
         .opacity(if layout.measured { 1.0 } else { 0.0 })
         .opacity_motion(rune::Anim::INSTANT).transition(Transition::none()).motion(Spring::NONE)

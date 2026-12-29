@@ -658,7 +658,7 @@ pub fn close_settings(host: &mut dyn SettingsHost) {
         p.wordmark.activate(false, now);
         p.shortcuts.capture = pages::shortcuts::Capture::Idle;
         p.models_reveal = pages::models::Reveal::Idle;
-        p.console_expanded = false;
+        let _ = p.provider_panel.step(&pages::providers::PanelEvent::Reset);
     }
     pages::go_usage::close(host);
     if was_open && host.settings_pages().page == pages::Page::Appearance {

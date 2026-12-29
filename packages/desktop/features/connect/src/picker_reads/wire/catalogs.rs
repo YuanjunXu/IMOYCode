@@ -200,6 +200,7 @@ impl<'a> JsonScanner<'a> {
             let (mut exp_speed, mut top_speed, mut exp_promo, mut top_promo) = (None, None, None, None);
             sc.read_opt_object(d, |sc, k, fd| {
                 match k {
+                    "type" => m.kind = sc.read_opt_string(fd)?,
                     "enabled" => m.enabled = sc.read_opt_bool(fd)?.unwrap_or(true),
                     "status" => m.deprecated = sc.read_opt_string(fd)?.as_deref() == Some("deprecated"),
                     "id" => m.id = sc.read_opt_string(fd)?,

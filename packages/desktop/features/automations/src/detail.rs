@@ -327,7 +327,7 @@ fn header(p: &Pal, entry: &Rc<Entry>, spec: HeaderSpec, ops: &dyn DetailOps) -> 
                     .key("auto-run-now"),
             );
         } else {
-            let btn = button(t!("automations.action.runNow"), ButtonVariant::Neutral)
+            let btn = button(t!("automations.action.runNow"), ButtonVariant::Contrast)
                 .control_size(ControlSize::Small)
                 .disabled(busy);
             actions = actions.child(ops.wire_entry_button(btn, Rc::clone(entry), EntryAction::Run).build(&kit(p)).key("auto-run-now"));

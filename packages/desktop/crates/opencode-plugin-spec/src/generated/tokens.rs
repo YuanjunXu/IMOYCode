@@ -13,6 +13,8 @@ string_enum! {
         BgWeak = "bg-weak",
         /// A background one step stronger than `bg-base`, such as a title bar.
         BgStrong = "bg-strong",
+        /// The base background of a dialog or suggestion list.
+        BgPopup = "bg-popup",
         /// The first raised layer: cards and grouped lists.
         Surface1 = "surface-1",
         /// The second raised layer: controls on a card.
@@ -21,6 +23,8 @@ string_enum! {
         Surface3 = "surface-3",
         /// The fourth raised layer: the strongest fill a control uses.
         Surface4 = "surface-4",
+        /// The raised background of a menu, popover or flyout.
+        SurfacePopup = "surface-popup",
         /// The fill of a row or button under the pointer.
         SurfaceHover = "surface-hover",
         /// The fill of a row or button while it is pressed.
@@ -128,12 +132,12 @@ impl SemanticToken {
         match self {
             Self::Accent | Self::AccentHover | Self::AccentSubtle => "accent",
             Self::AvatarOrange | Self::AvatarYellow | Self::AvatarCyan | Self::AvatarGreen | Self::AvatarRed | Self::AvatarPink | Self::AvatarBlue | Self::AvatarPurple | Self::AvatarText | Self::AvatarRing => "avatar",
-            Self::BgBase | Self::BgWeak | Self::BgStrong => "background",
+            Self::BgBase | Self::BgWeak | Self::BgStrong | Self::BgPopup => "background",
             Self::BorderStrong | Self::BorderBase | Self::BorderWeak | Self::BorderFocus => "border",
             Self::IconStrong | Self::IconBase | Self::IconWeak | Self::IconWeaker | Self::IconOnAccent => "icon",
             Self::MarkdownHeading | Self::MarkdownStrong | Self::MarkdownEmph | Self::MarkdownQuote | Self::MarkdownCode => "markdown",
             Self::StatusSuccess | Self::StatusWarning | Self::StatusDanger | Self::StatusInfo | Self::StatusSuccessBg | Self::StatusWarningBg | Self::StatusDangerBg | Self::StatusInfoBg | Self::StatusDangerStrong => "status",
-            Self::Surface1 | Self::Surface2 | Self::Surface3 | Self::Surface4 | Self::SurfaceHover | Self::SurfacePress | Self::SurfaceSelected | Self::SurfaceInverse => "surface",
+            Self::Surface1 | Self::Surface2 | Self::Surface3 | Self::Surface4 | Self::SurfacePopup | Self::SurfaceHover | Self::SurfacePress | Self::SurfaceSelected | Self::SurfaceInverse => "surface",
             Self::TextStrong | Self::TextBase | Self::TextWeak | Self::TextWeaker | Self::TextMuted | Self::TextFaint | Self::TextChrome | Self::TextOnAccent | Self::TextInteractive => "text",
         }
     }

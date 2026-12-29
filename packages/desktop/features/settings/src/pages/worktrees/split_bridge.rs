@@ -420,7 +420,6 @@ fn fallback_view<H: SettingsHost + PopupHost + 'static>(
         .w_full()
         .padding(pad)
         .radius(8.0)
-        .fill(p.layer1)
         .box_shadow(Pal::ring_in(p.border))
         .child(content);
     let body = if s.narrow_sm() || !s.narrow() {

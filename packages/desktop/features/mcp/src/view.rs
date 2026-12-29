@@ -14,7 +14,7 @@ use opencode_ui::scroller::{Bar, scroller};
 use opencode_ui::style::UI;
 use opencode_ui::widgets::{self, DialogKind, Fit};
 use rune::{Align, Cx, El, Key, KeyEvent, TextStyle, Transition, Tx, col, row, spacer, text};
-use rune_kit::{ButtonVariant, Switch};
+use rune_kit::ButtonVariant;
 use rune_theme_opencode::icons as ic;
 
 use crate::ui::{self, BODY, LABEL, TITLE, button, status_dot};
@@ -183,16 +183,10 @@ fn trailing_on<H: McpHost + PopupHost + 'static>(s: &H, p: &Pal, server: &Server
         return build_trailing(view_error, menu, sign_in_btn.mr(-5.0));
     }
     let on = m.status != McpStatus::Disabled;
-    // The switch's label holds only the name in an `sr-only` span, so it lays out empty, yet it
-    // is still a flex item 8 pt before the control (`switch.css` gap), and the switch stands 32
-    // wide (`mcp-dialog.tsx`, `extensions.tsx`).
-    let switch = Switch::new(on)
-        .web()
+    let switch = widgets::basic_switch(p, on, pending)
         .label(m.name.clone())
-        .hide_label()
-        .disabled(pending)
         .on_toggle_tx(move |s: &mut H, tx: &mut Tx| crate::toggle_from_ui(s, &srv, &dir, &name, !on, tx))
-        .build(&kit(p))
+        .build()
         .key("mcp-switch");
     build_trailing(view_error, menu, row().key("mcp-switch-root").pl(8.0).center_y().child(switch))
 }
@@ -324,7 +318,7 @@ fn build_list_results(p: &Pal, total_servers: usize, rows: Vec<El>) -> El {
 
 fn server_row_shell(p: &Pal, m: &McpServer, active: bool, tall: bool, trailing: El) -> El {
     let r = row().key(format!("mcp-row-{}", m.name)).role("option").label(format!("{}, {}", m.name, m.status.name())).focus_selected(active).w_full();
-    let r = if tall { r.min_h(44.0).py(8.0) } else { r.h(28.0) };
+    let r = if tall { r.min_h(44.0).py(8.0) } else { r.min_h(36.0) };
     r.px(6.0)
         .gap(16.0)
         .center_y()

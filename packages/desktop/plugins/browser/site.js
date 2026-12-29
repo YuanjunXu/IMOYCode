@@ -210,7 +210,7 @@ site.render = function (env, view, url) {
             w: 261,
             py: 4,
             radius: 8,
-            fill: "surface-1",
+            fill: "surface-popup",
             shadow: "floating",
         }, [ui.frame({ key: "browser-site-overview", enter: "none", exit: "none", w: "full", gap: 2, focusReturn: "browser-site-back" }, items)]);
     }
@@ -285,7 +285,7 @@ site.render = function (env, view, url) {
         w: 261,
         py: 4,
         radius: 8,
-        fill: "surface-1",
+        fill: "surface-popup",
         shadow: "floating",
     }, [ui.frame({ key: "browser-site-details", enter: "none", exit: "none", w: "full", gap: 2, focusReturn: "browser-site-settings" }, items)]);
 };

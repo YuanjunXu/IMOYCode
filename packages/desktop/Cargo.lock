@@ -1218,6 +1218,7 @@ dependencies = [
  "rune-theme-opencode",
  "rustc-hash",
  "serde_json",
+ "url",
 ]
 
 [[package]]

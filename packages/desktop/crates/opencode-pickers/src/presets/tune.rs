@@ -262,7 +262,7 @@ fn speed_submenu_surface_face(p: &Pal, width: f32) -> El {
         .w(width)
         .padding(4.0)
         .radius(8.0)
-        .fill(p.layer2)
+        .fill(p.popup_fill(p.layer2))
         .elevate(p.floating)
         .transition(Transition::none())
         .motion(Spring::NONE)

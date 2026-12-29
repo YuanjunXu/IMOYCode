@@ -286,7 +286,7 @@ fn preview_overlay_inner(s: &dyn FindHost, p: &Pal, ops: &dyn PreviewOps) -> Opt
                 .w(width)
                 .items_stretch()
                 .radius(8.0)
-                .fill(p.layer1)
+                .fill(p.popup_fill(p.layer1))
                 .transition(Transition::none())
                 .motion(Spring::NONE)
                 .instant_changes()

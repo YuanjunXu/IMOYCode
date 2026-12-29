@@ -284,7 +284,7 @@ fn view_for_inner(s: &dyn SettingsHost, ops: &dyn WorktreesOps, p: &Pal, only: O
     let inventory = if empty {
         inventory
     } else {
-        inventory.padding(pad).radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border))
+        inventory.padding(pad).radius(8.0).box_shadow(Pal::ring_in(p.border))
     };
     let body = col()
         .w_full()

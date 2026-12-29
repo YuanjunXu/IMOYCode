@@ -203,7 +203,7 @@ fn quote_toolbar_shell(p: &Pal, button: El) -> El {
         .gap(2.0)
         .center_y()
         .radius(8.0)
-        .fill(composer_fill(p))
+        .fill(p.popup_fill(composer_fill(p)))
         .elevate(p.raised)
         .transition(Transition::none())
         .motion(Spring::NONE)

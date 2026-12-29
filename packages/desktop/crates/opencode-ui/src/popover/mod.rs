@@ -185,7 +185,7 @@ fn surface_shell(p: &Pal, look: Look, key: String, label: String) -> El {
         .role("menu")
         .label(label)
         .radius(look.radius())
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.floating)
         .clip_soft(0.0)
         .transition(Transition::none())
@@ -417,7 +417,8 @@ fn begin_option_row(p: &Pal, look: Look, o: &mut Opt) -> El {
 }
 
 fn finish_option_row(p: &Pal, look: Look, r: El, o: Opt) -> El {
-    let ink = if o.danger { p.danger } else { p.text };
+    let selected = (o.active || o.checked) && !o.disabled;
+    let ink = if o.danger { p.danger } else { p.row_ink(selected && o.mark.is_none(), p.text) };
     let font = if o.medium { UI_MED } else { UI };
     let words = if let Some(at) = o.middle_split.filter(|&at| at > 0 && at < o.label.len() && o.label.is_char_boundary(at)) {
         // `session-identity-header.tsx:404-407` (`4d4a95a3239c`): `<bdi dir="ltr" class="flex min-w-0">` holding
@@ -437,7 +438,7 @@ fn finish_option_row(p: &Pal, look: Look, r: El, o: Opt) -> El {
         row().key("words").grow(1.0).shrink().min_w(0.0).gap(look.gap).center_y().child(split).children(o.after)
     } else {
         let label = match o.mark.filter(|r| r.end <= o.label.len() && o.label.is_char_boundary(r.start) && o.label.is_char_boundary(r.end)) {
-            Some(r) => rich(o.label, vec![Span::new(r.start, r.end).color(p.row_ink(o.active, p.accent))]),
+            Some(r) => rich(o.label, vec![Span::new(r.start, r.end).color(p.row_ink(selected, p.accent))]),
             None => text(o.label),
         };
         row().key("words").grow(1.0).shrink().min_w(0.0).gap(look.gap).center_y()
@@ -446,7 +447,7 @@ fn finish_option_row(p: &Pal, look: Look, r: El, o: Opt) -> El {
     };
     r.children(o.lead)
         .child(words)
-        .children(o.checked.then(|| icon(&ic::CHECK_SMALL, SLOT).key("check").color(p.icon)))
+        .children(o.checked.then(|| icon(&ic::CHECK_SMALL, SLOT).key("check").color(p.row_ink(selected && !o.danger, p.icon))))
         .children(o.trailing)
 }
 
@@ -538,10 +539,9 @@ pub fn composer_search_row(p: &Pal, edit: &TextEdit, field: El) -> El {
 /// Surface and active-row presentation for [`composer_popup_with`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComposerPopupStyle {
-    /// Standard [`LIST`] popover surface (`layer1`, floating elevation, 12 pt corners, `row_active`).
+    /// Standard [`LIST`] popover surface (floating elevation, 12 pt corners, `row_active`).
     ListSurface,
-    /// `rounded-xl bg-v2-background-bg-base p-1.5 shadow-[var(--v2-elevation-raised)]`, raised to
-    /// `--v2-background-bg-layer-01` in dark mode (`editor.css:84-92`): 10 pt corners.
+    /// 输入区浮窗，使用较浅的阴影和 10 点圆角。
     ComposerRaised,
 }
 
@@ -616,7 +616,7 @@ fn composer_popup_row_shell(
     };
     let description = collapse_cow(r.description);
     let mut words = row().key("words").grow(1.0).shrink().min_w(0.0).gap(8.0).center_y().children(r.lead);
-    words = words.child(text(label).key("label").font(COMPOSER_WORDS).color(p.text));
+    words = words.child(text(label).key("label").font(COMPOSER_WORDS).color(p.row_ink(is_active, p.text)));
     if !description.is_empty() {
         words = words.child(text(description).key("description").font(COMPOSER_WORDS).color(p.muted).truncate());
     }
@@ -745,7 +745,7 @@ fn composer_popup_inner(
     };
     let frame = match style {
         ComposerPopupStyle::ListSurface => surface_shell(p, LIST, spec.key.to_owned(), spec.label.to_owned()),
-        ComposerPopupStyle::ComposerRaised => col().elevate(p.raised).key(spec.key).radius(10.0).fill(crate::style::composer_fill(p)),
+        ComposerPopupStyle::ComposerRaised => col().elevate(p.raised).key(spec.key).radius(10.0).fill(p.popup_fill(crate::style::composer_fill(p))),
     };
     frame
         .role("listbox").label(spec.label).above("composer", 8.0).w(spec.width).clip_soft(0.0).transition(Transition::none())

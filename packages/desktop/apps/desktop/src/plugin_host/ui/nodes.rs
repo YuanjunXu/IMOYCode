@@ -13,7 +13,7 @@ use rune::{El, TextStyle, Tx, el, row, text};
 use rune_psychoscript::{Data, HostNode, NodeArgs};
 
 use crate::App;
-use crate::palette::{Pal, kit, pal};
+use crate::palette::{Pal, pal};
 use crate::plugin_host::{FlyoutEvent, cx, flyout, native, requests, services};
 
 pub fn all() -> Vec<HostNode> {
@@ -99,11 +99,10 @@ fn select(a: &mut NodeArgs) -> Result<El, String> {
         .unwrap_or_else(|| placeholder.clone());
     let anchor = format!("{key}-trigger");
     let open = cx::with_app(|app| app.popup.open_at(&anchor)).unwrap_or(false);
-    let mut trigger = rune_kit::Select::new(key, &[shown.as_str()])
+    let select = rune_kit::Select::new(key, &[shown.as_str()])
         .current((!shown.is_empty()).then_some(shown.as_str()))
-        .label(label.clone())
-        .open(open)
-        .trigger(&kit(&pal));
+        .label(label.clone());
+    let mut trigger = opencode_ui::widgets::select_trigger(&pal, select, open);
     if disabled {
         return Ok(opencode_ui::widgets::not_allowed(trigger.disabled(true).layer_opacity(0.5), true));
     }
@@ -129,9 +128,10 @@ fn select(a: &mut NodeArgs) -> Result<El, String> {
 fn switch(a: &mut NodeArgs) -> Result<El, String> {
     let checked = a.flag("checked");
     let key = a.string("key").unwrap_or("switch").to_owned();
-    let s = crate::settings::switch(&p(a), &key, checked);
-    if a.flag("disabled") {
-        return Ok(s.disabled(true).layer_opacity(0.5).hit().cursor(rune::Cursor::NotAllowed));
+    let disabled = a.flag("disabled");
+    let s = crate::settings::switch_with_disabled(&p(a), &key, checked, disabled);
+    if disabled {
+        return Ok(s);
     }
     Ok(a.on_press_with(s, "onChange", vec![("checked", Data::Bool(!checked))]))
 }

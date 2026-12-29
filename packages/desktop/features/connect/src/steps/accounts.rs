@@ -591,7 +591,7 @@ fn account_menu(
             .w(160.0)
             .padding(4.0)
             .radius(8.0)
-            .fill(p.bg_base)
+            .fill(p.popup_fill(p.bg_base))
             .anchored_fit(trigger_key, Side::Bottom, Align::End, 4.0)
             .anchored_round()
             .escape_band(EscapeBand::POPOVER),

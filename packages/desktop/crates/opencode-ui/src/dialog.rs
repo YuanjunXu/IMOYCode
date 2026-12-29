@@ -282,11 +282,10 @@ fn compact_listbox_scroll_inner(key: &'static str, label: &'static str, p: &Pal,
     scroller(key).bar(Bar::MenuScroll).build::<()>(p, col().role("listbox").label_static(label).w_full().h(scroll_h), list)
 }
 
-/// `.command-palette-compact` dialog card (`12 pt` rounded `p.bg_base` surface with `p.overlay`
-/// elevation, search wrapper, `::after` hairline, optional section bar, and scrollable body).
+/// 紧凑型弹窗，包含搜索框、可选分区栏和滚动列表。
 pub fn compact_dialog_card(p: &Pal, card: CompactCard, size: [f32; 2], search: El, section: Option<El>, scroll: El) -> El {
     col().key(card.dialog).role("dialog").label_static(card.label).w(size[0]).h(size[1]).radius(12.0)
-        .fill(p.bg_base).elevate(p.overlay).clip_soft(0.0).transition(Transition::none()).motion(Spring::NONE)
+        .fill(p.popup_fill(p.bg_base)).elevate(p.overlay).clip_soft(0.0).transition(Transition::none()).motion(Spring::NONE)
         .child(col().key(card.search).w_full().pt(6.0).px(6.0).child(search))
         .child(rune::hairline(p.border).key(card.divider).w_full().mt(6.0).mb(2.0))
         .children(section)

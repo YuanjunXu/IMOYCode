@@ -138,7 +138,7 @@ pub fn chrome_with_count(
         .gap(8.0)
         .center_y()
         .radius(6.0)
-        .fill(p.bg_base)
+        .fill(if floating.is_some() { p.popup_fill(p.bg_base) } else { p.bg_base })
         .child(
             with_prefixed_key(prefix, "-value", |k| row().key(k))
                 .grow(1.0)

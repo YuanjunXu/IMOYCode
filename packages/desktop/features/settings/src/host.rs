@@ -43,13 +43,10 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     fn can_write(&self) -> bool {
         false
     }
-    /// State of the `mcp_apps` server flag for `server`: `None` while loading or unavailable,
-    /// `Some(true)` when enabled, `Some(false)` when disabled.
-    fn mcp_apps_flag(&self, _server: &ServerKey) -> Option<bool> {
+    fn experimental_flag(&self, _server: &ServerKey, _flag: crate::pages::experimental::ServerFlag) -> Option<bool> {
         None
     }
-    /// Invoked after updating the global `experimental.mcp_apps` flag and reloading locations.
-    fn on_mcp_apps_changed(&mut self, _server: &ServerKey, _enabled: Option<bool>, _tx: &mut Tx) {}
+    fn on_flag_changed(&mut self, _server: &ServerKey, _flag: crate::pages::experimental::ServerFlag, _enabled: Option<bool>, _tx: &mut Tx) {}
     /// The folder the window's server was started in (`GET /api/location`), once it's known.
     fn server_directory(&self) -> Option<&str> {
         None
@@ -234,12 +231,15 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     fn integrations(&self, _dir: Option<&str>) -> Option<&[std::sync::Arc<Integration>]> {
         None
     }
-    fn provider_rows(&self, _dir: Option<&str>) -> Vec<ProviderRow> {
-        Vec::new()
+    fn provider_rows(&self, _dir: Option<&str>) -> &[ProviderRow] {
+        &[]
     }
     fn open_connect(&mut self, _provider: Option<&str>, _from_settings: bool, _tx: &mut Tx) {}
     fn models(&self) -> &[Model] {
         &[]
+    }
+    fn management_models(&self) -> &[Model] {
+        self.models()
     }
     fn model_visible(&self, model: &Model) -> bool {
         !model.hidden()

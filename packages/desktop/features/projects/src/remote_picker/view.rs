@@ -176,7 +176,7 @@ fn view_inner(host: &dyn ProjectsHost, p: &Pal, ops: &dyn RemotePickerOps) -> Ve
         body = body.child(chips);
         if let Suggest::MoreProjects { active } = o.suggest {
             let menu = col().key("directory-picker-more-menu").role("menu").label_static(t!("dialog.directory.moreProjects"));
-            let mut menu = menu.padding(MENU.inset).radius(MENU.radius()).fill(p.layer1).elevate(p.floating);
+            let mut menu = menu.padding(MENU.inset).radius(MENU.radius()).fill(p.popup_fill(p.layer1)).elevate(p.floating);
             let mut key_buf = [0u8; 32];
             for (i, project) in o.recent.iter().skip(3).enumerate() {
                 let dir = project.directory.clone();
@@ -222,7 +222,7 @@ fn view_inner(host: &dyn ProjectsHost, p: &Pal, ops: &dyn RemotePickerOps) -> Ve
     let card = col()
         .w_full()
         .radius(12.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .elevate(p.overlay)
         // The clip on a child: on the card it would clip the card's own shadow too.
         .child(
@@ -260,7 +260,7 @@ fn suggestions_shell<H: ProjectsHost + 'static>(p: &Pal) -> El {
         .min_w(160.0)
         .padding(MENU.inset)
         .radius(MENU.radius());
-    shell.fill(p.layer1).elevate(p.floating).on_press(|_: &mut H| {})
+    shell.fill(p.popup_fill(p.layer1)).elevate(p.floating).on_press(|_: &mut H| {})
 }
 
 fn suggestion_row_shell(p: &Pal, i: usize, item: &str, home: &str, lit: bool) -> El {
@@ -325,7 +325,7 @@ fn selection_label(o: &Open, p: &Pal) -> El {
 /// tree, or Loading, or why it can't be read.
 fn browser<H: ProjectsHost + 'static>(o: &Open, p: &Pal) -> El {
     let frame = col().key("directory-picker-browser").w_full().h(280.0).shrink().min_h(0.0).padding(6.0).radius(6.0);
-    let frame = frame.fill(p.bg_base).border(0.5, p.border).border_layout();
+    let frame = frame.fill(p.popup_fill(p.bg_base)).border(0.5, p.border).border_layout();
     let state = |words: &str| frame.clone().center().child(text(words.to_owned()).font(UI).color(p.muted));
     let Tree::Browsing(b) = &o.tree else {
         return if o.tree == Tree::Failed { state(t!("dialog.directory.readError")) } else { state(t!("common.loading")) };
@@ -370,7 +370,7 @@ fn browser<H: ProjectsHost + 'static>(o: &Open, p: &Pal) -> El {
         .virtual_rows_version(version);
     // Desktop's Pierre tree scrolls itself with its own bar (`workspaces/selection/dialog.tsx:533`),
     // its `--trees-fg` left at the tree's default, text-base on bg-base.
-    let bar = opencode_ui::scroller::Bar::Tree { fg: p.text, bg: p.bg_base };
+    let bar = opencode_ui::scroller::Bar::Tree { fg: p.text, bg: p.popup_fill(p.bg_base) };
     frame.child(opencode_ui::scroller::scroller("directory-picker-tree").bar(bar).build::<H>(
         p,
         col().role("tree").label_static(t!("rune.composer.directories")).w_full().grow(1.0).min_h(0.0),

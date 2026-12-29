@@ -133,7 +133,7 @@ fn layer_inner(s: &dyn DiagHost, ops: &dyn ViewerOps, p: &Pal) -> Vec<El> {
                 .w_full()
                 .h_full()
                 .radius(12.0)
-                .fill(p.bg_base)
+                .fill(p.popup_fill(p.bg_base))
                 .elevate(p.overlay),
         )
         .child(inner);

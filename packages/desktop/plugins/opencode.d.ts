@@ -1,4 +1,4 @@
-// OpenCode plugin contract 1.23: TypeScript ambient declarations for Psychoscript JS plugins.
+// OpenCode plugin contract 1.24: TypeScript ambient declarations for Psychoscript JS plugins.
 // Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit.
 // Type-check plugins with `tsc --noEmit -p plugins/tsconfig.json`.
 
@@ -9,10 +9,12 @@ type SemanticToken =
     | "bg-base" // The window's base background.
     | "bg-weak" // A background one step quieter than `bg-base`, such as a sidebar.
     | "bg-strong" // A background one step stronger than `bg-base`, such as a title bar.
+    | "bg-popup" // The base background of a dialog or suggestion list. Since 1.24.
     | "surface-1" // The first raised layer: cards and grouped lists.
     | "surface-2" // The second raised layer: controls on a card.
     | "surface-3" // The third raised layer: a control's track, such as an off switch.
     | "surface-4" // The fourth raised layer: the strongest fill a control uses.
+    | "surface-popup" // The raised background of a menu, popover or flyout. Since 1.24.
     | "surface-hover" // The fill of a row or button under the pointer.
     | "surface-press" // The fill of a row or button while it is pressed.
     | "surface-selected" // The fill of a selected row or tab.

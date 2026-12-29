@@ -24,8 +24,8 @@ export const BUNDLED_THEME_SWATCHES = {
     light: { sidebar: "#fff5f7", stage: "#ffffff", surface: "#ffd0da", primary: "#ea0033", accent: "#da002b" },
   },
   graphite: {
-    dark: { sidebar: "#0d1118", stage: "#171a21", surface: "#2b415d", primary: "#b3cdf3", accent: "#b1d4ff" },
-    light: { sidebar: "#f3f8ff", stage: "#ffffff", surface: "#c9dfff", primary: "#162a47", accent: "#193963" },
+    dark: { sidebar: "#151618", stage: "#222326", surface: "#34465e", primary: "#b3cdf3", accent: "#b1d4ff" },
+    light: { sidebar: "#e6e7e9", stage: "#f7f7f8", surface: "#ccd8e8", primary: "#162a47", accent: "#193963" },
   },
   cream: {
     dark: { sidebar: "#1d1814", stage: "#2c241f", surface: "#57402b", primary: "#f6d5a4", accent: "#f7cc92" },

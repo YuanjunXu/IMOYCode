@@ -22273,6 +22273,16 @@
           "experimental": {
             "type": "object",
             "properties": {
+              "home_memory": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "mcp_apps": {
                 "anyOf": [
                   {

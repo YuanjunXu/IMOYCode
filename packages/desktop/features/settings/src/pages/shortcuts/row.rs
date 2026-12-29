@@ -116,11 +116,11 @@ fn shortcut_button_face(p: &Pal, capture: &Capture, e: &Entry) -> (El, bool, boo
             .gap(5.0)
             .center_y()
             .child(keycap::chord(p, &caps, KeycapSize::Md, KeycapTone::Selected))
-            .child(text("…").font(KEYS_BUTTON).color(p.muted));
+            .child(text("…").font(KEYS_BUTTON).color(p.accent_hover));
         (format!("{} …", sequence::sentence(prefix)), el, true)
     } else if recording {
         let w = t!("settings.shortcuts.pressKeys").to_owned();
-        (w.clone(), text(w).font(KEYS_BUTTON).color(p.text), false)
+        (w.clone(), text(w).font(KEYS_BUTTON).color(p.accent_hover), false)
     } else if keys.is_empty() {
         let w = t!("settings.shortcuts.unassigned").to_owned();
         (w.clone(), text(w).font(UNASSIGNED).color(p.muted), false)
@@ -137,8 +137,8 @@ fn shortcut_button_face(p: &Pal, capture: &Capture, e: &Entry) -> (El, bool, boo
         .center_y()
         .radius(6.0)
         .focus_default(p)
-        .fill(if active { p.pressed } else { rune::Color::TRANSPARENT })
-        .hover(if active { p.pressed } else { p.hover })
+        .fill(p.row_fill(active))
+        .hover(p.row_hover(active))
         .press(p.pressed)
         .child(content);
     if !active

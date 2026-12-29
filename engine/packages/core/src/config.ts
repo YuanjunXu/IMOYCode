@@ -654,8 +654,12 @@ function applyPatch(text: string, patch: Patch) {
         withShell,
       )
     : withShell
-  if (patch.experimental?.mcp_apps === undefined) return withAgents
-  return editConfigJson(withAgents, ["experimental", "mcp_apps"], patch.experimental.mcp_apps ?? undefined)
+  let updated = withAgents
+  for (const key of ["home_memory", "mcp_apps"] as const) {
+    const value = patch.experimental?.[key]
+    if (value !== undefined) updated = editConfigJson(updated, ["experimental", key], value ?? undefined)
+  }
+  return updated
 }
 
 function applyAgentModelPatch(text: string, id: string, model: string | null) {

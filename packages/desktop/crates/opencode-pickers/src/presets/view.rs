@@ -422,7 +422,7 @@ fn layer_inner(
                 .label_static(opencode_i18n::t!("model.presets.label"))
                 .w(menu_w)
                 .radius(8.0)
-                .fill(p.layer1)
+                .fill(p.popup_fill(p.layer1))
                 .elevate(p.floating)
                 .transition(Transition::none())
                 .motion(Spring::NONE)

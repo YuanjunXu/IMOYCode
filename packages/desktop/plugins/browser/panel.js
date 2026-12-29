@@ -706,7 +706,7 @@ function suggestions(env, view, tab, state, fieldBaseW) {
         w: fieldW + 16,
         pad: 8,
         radius: 12,
-        fill: "bg-base",
+        fill: "bg-popup",
         shadow: "floating",
     }, rows);
 }
@@ -1016,7 +1016,7 @@ panel.newTabBar = function (env, view, width, onEdit, onFocus, onGo, onForget) {
             w: fieldW + 16,
             pad: 8,
             radius: 12,
-            fill: "bg-base",
+            fill: "bg-popup",
             shadow: "floating",
         }, sRows));
     }

@@ -246,7 +246,7 @@ fn notice_frame(el: El, p: &Pal, key: &str, max_w: f32) -> El {
         .instant_changes()
         .preserve_focus_on_press(true)
         .radius(8.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.floating)
         .px(NOTICE_PAD_X)
         .py(8.0)

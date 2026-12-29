@@ -419,7 +419,7 @@ fn tab_pill_face(p: &Pal, id: &'static str, label: &'static str, picked: bool) -
     };
     let label_el = text(label)
         .font(TAB)
-        .color(if picked { p.text } else { p.muted });
+        .color(p.row_ink(picked, p.muted));
     let label_el = if picked {
         label_el
     } else {
@@ -450,11 +450,7 @@ fn tab_pill_face(p: &Pal, id: &'static str, label: &'static str, picked: bool) -
                 .center()
                 .child(label_el),
         );
-    if picked {
-        pill.fill(p.layer3)
-    } else {
-        pill.hover(p.layer3)
-    }
+    pill.fill(p.row_fill(picked)).hover(p.row_hover(picked))
 }
 
 #[inline(never)]

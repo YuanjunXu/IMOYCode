@@ -707,8 +707,7 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
         .child(col().key("dialog-server-body").w_full().min_w(0.0).px(16.0).pt(16.0).pb(8.0).child(body))
         .child(row().key("dialog-server-footer").w_full().padding(16.0).gap(8.0).child(rune::spacer()).child(cancel).child(submit));
     // `<Dialog fit class="settings-server-dialog">` (`servers/connect/dialog.tsx`): the normal size.
-    // A normal-size dialog sits on `bg-layer-01` (`overlays/dialog/dialog.css:27`).
-    let card = col().radius(12.0).fill(p.layer1).elevate(p.overlay).child(card);
+    let card = col().radius(12.0).fill(p.popup_fill(p.layer1)).elevate(p.overlay).child(card);
     let card = crate::widgets::sized(card, crate::widgets::DialogSize::Normal, crate::widgets::Fit::Content, crate::widgets::dialog_window(cx, s.effective_zoom()));
     let card = col().key("dialog-server").role("dialog").label(title).modal_tx(true, |s: &mut App, tx: &mut Tx| {
         close(s, tx);

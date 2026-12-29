@@ -595,7 +595,7 @@ fn frame_base(p: &Pal, title: &str, body: El, progress: Option<f32>) -> El {
         .role("group")
         .label(title.to_owned())
         .radius(8.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.floating)
         .transition(Transition::none())
         .motion(Spring::NONE)

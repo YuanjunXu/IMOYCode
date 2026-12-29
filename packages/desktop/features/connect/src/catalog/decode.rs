@@ -2,13 +2,58 @@ use std::borrow::Cow;
 
 use opencode_kit::integration::{
     Connection, ConnectionStatus, Field, FieldKind, FieldOption, Integration, Method, MethodKind,
-    When,
+    ProviderAuth, ProviderConfig, ProviderEndpoint, ProviderTimeout, When,
 };
 use serde_json::Value;
+use url::{Position, Url};
 
 use super::ProviderInfo;
 use crate::list_intern::{ArrWriter, write_slim_provider_item};
 use crate::picker_reads::JsonScanner;
+
+fn provider_config(
+    package: Option<&str>,
+    base_url: Option<&str>,
+    transport: Option<&str>,
+    timeout: Option<ProviderTimeout>,
+    auth: Option<ProviderAuth>,
+) -> Option<Box<ProviderConfig>> {
+    let package = package.filter(|s| !s.is_empty() && s.len() <= 256 && s.bytes().all(|b| {
+        b.is_ascii_alphanumeric() || matches!(b, b'@' | b'/' | b'-' | b'_' | b'.')
+    }));
+    let endpoint = match base_url.map(str::trim) {
+        Some("") | None => ProviderEndpoint::Default,
+        Some(url) => display_endpoint(url).map_or(ProviderEndpoint::Hidden, ProviderEndpoint::Url),
+    };
+    let transport = match transport {
+        Some("http") => Some("HTTP"),
+        Some("websocket") => Some("WebSocket"),
+        _ => None,
+    };
+    let config = ProviderConfig { package: package.map(Into::into), endpoint, auth, transport, timeout };
+    (config != ProviderConfig::default()).then(|| Box::new(config))
+}
+
+fn display_endpoint(raw: &str) -> Option<Box<str>> {
+    let url = Url::parse(raw).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    // 排除用户信息、查询参数和片段中的凭据。
+    let address = &url[Position::BeforeHost..Position::AfterPath];
+    (address.len() <= 2048).then(|| format!("{}://{address}", url.scheme()).into_boxed_str())
+}
+
+fn configured_auth(settings: &Value) -> Option<ProviderAuth> {
+    let present = |name: &str| settings[name].as_str().is_some_and(|s| !s.is_empty());
+    if present("apiKey") || present("gatewayApiKey") {
+        Some(ProviderAuth::ApiKey)
+    } else if present("authToken") || present("accessToken") {
+        Some(ProviderAuth::Token)
+    } else {
+        None
+    }
+}
 
 pub fn parse_providers(v: &Value) -> Vec<ProviderInfo> {
     v["data"]
@@ -20,6 +65,16 @@ pub fn parse_providers(v: &Value) -> Vec<ProviderInfo> {
             id: p["id"].as_str().unwrap_or_default().to_owned(),
             name: p["name"].as_str().unwrap_or_default().to_owned(),
             integration: p["integrationID"].as_str().map(str::to_owned),
+            config: provider_config(
+                p["package"].as_str(),
+                p["settings"]["baseURL"].as_str(),
+                p["settings"]["transport"].as_str(),
+                match &p["settings"]["timeout"] {
+                    Value::Bool(false) => Some(ProviderTimeout::Disabled),
+                    v => v.as_u64().map(ProviderTimeout::Milliseconds),
+                },
+                configured_auth(&p["settings"]),
+            ),
         })
         .collect()
 }
@@ -31,11 +86,40 @@ pub(crate) fn read_providers_array(sc: &mut JsonScanner<'_>, depth: usize) -> Re
     let mut arr = ArrWriter::start(&mut out);
     sc.read_array(depth, |sc, d| {
         let (mut id, mut name, mut integration) = (None, None, None);
+        let (mut package, mut base_url, mut transport, mut timeout, mut auth) = (None, None, None, None, None);
         sc.read_opt_object(d, |sc, k, fd| {
             match k {
                 "id" => id = sc.read_opt_string(fd)?,
                 "name" => name = sc.read_opt_string(fd)?,
                 "integrationID" => integration = sc.read_opt_string(fd)?,
+                "package" => package = sc.read_opt_string(fd)?,
+                "settings" => {
+                    sc.read_opt_object(fd, |sc, key, depth| {
+                        match key {
+                            "baseURL" => base_url = sc.read_opt_string(depth)?,
+                            "transport" => transport = sc.read_opt_string(depth)?,
+                            "timeout" => {
+                                sc.skip_ws();
+                                timeout = if sc.peek() == Some(b'f') {
+                                    sc.read_opt_bool(depth)?.map(|_| ProviderTimeout::Disabled)
+                                } else {
+                                    sc.read_opt_u64(depth)?.map(ProviderTimeout::Milliseconds)
+                                };
+                            }
+                            "apiKey" | "gatewayApiKey" | "authToken" | "accessToken" => {
+                                if sc.read_opt_string(depth)?.is_some_and(|s| !s.is_empty()) {
+                                    if matches!(key, "apiKey" | "gatewayApiKey") {
+                                        auth = Some(ProviderAuth::ApiKey);
+                                    } else {
+                                        auth.get_or_insert(ProviderAuth::Token);
+                                    }
+                                }
+                            }
+                            _ => sc.skip_value(depth)?,
+                        }
+                        Ok(())
+                    })?;
+                }
                 _ => sc.skip_value(fd)?,
             }
             Ok(())
@@ -48,6 +132,7 @@ pub(crate) fn read_providers_array(sc: &mut JsonScanner<'_>, depth: usize) -> Re
             id: id.map(Cow::into_owned).unwrap_or_default(),
             name: name.map(Cow::into_owned).unwrap_or_default(),
             integration: integration.map(Cow::into_owned),
+            config: provider_config(package.as_deref(), base_url.as_deref(), transport.as_deref(), timeout, auth),
         });
         Ok(())
     })?;

@@ -220,7 +220,7 @@ fn empty_state(s: &dyn AutomationsHost, ops: &dyn ViewOps, p: &Pal, has_draft: b
 
     if has_draft && !loading && !failed {
         let cta = ops
-            .wire_empty_cta(button(t!("automations.empty.cta"), ButtonVariant::Neutral).control_size(ControlSize::Small).icon(&ic::PLUS))
+            .wire_empty_cta(button(t!("automations.empty.cta"), ButtonVariant::Contrast).control_size(ControlSize::Small).icon(&ic::PLUS))
             .build(&kit(p))
             .key("automations-empty-cta");
         inner = inner.child(cta);

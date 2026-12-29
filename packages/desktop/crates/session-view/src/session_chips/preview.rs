@@ -385,7 +385,7 @@ fn f32_bits(v: f32) -> u32 {
 fn card_version(p: &Pal, id: &str, info: &SessionRef, age: Option<&str>, rect: [f32; 4], max_w: f32) -> u64 {
     let mut h = DefaultHasher::new();
     (p.theme, p.generation, p.dark, p.forced, p.readable).hash(&mut h);
-    (p.layer1, p.text, p.muted, p.faint, p.border_muted, p.success).hash(&mut h);
+    (p.popup_fill(p.layer1), p.text, p.muted, p.faint, p.border_muted, p.success).hash(&mut h);
     for sh in p.floating {
         (f32_bits(sh.x), f32_bits(sh.y), f32_bits(sh.blur), f32_bits(sh.spread), sh.color, sh.inset).hash(&mut h);
     }
@@ -434,7 +434,7 @@ fn build_card(p: &Pal, id: &str, info: &SessionRef, age: Option<&str>, rect: [f3
         .py(PAD_Y)
         .gap(4.0)
         .radius(6.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .transition(Transition::none())
         .motion(Spring::NONE)
         .children(eyebrow.map(|ey| {

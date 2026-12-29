@@ -234,7 +234,7 @@ pub(super) fn find_bar<H: TerminalSurfaceHost + 'static>(
         .gap(8.0)
         .center_y()
         .radius(6.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .elevate(p.floating);
     match state {
         LoadState::Failed { stale } => {

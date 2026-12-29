@@ -175,7 +175,7 @@ fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], se
     let n = items.len();
     let card = open.then(|| {
         items.iter().enumerate().fold(
-            col().key("card").w_full().radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border_muted)),
+            col().key("card").w_full().radius(8.0).fill(p.popup_fill(p.layer1)).box_shadow(Pal::ring_in(p.border_muted)),
             |card, (i, item)| {
                 let pick = item.key.clone();
                 let starred = s.pickers().prefs.is_favorite(&item.key);
@@ -302,7 +302,7 @@ fn menu<S: PickerHost>(s: &S, p: &Pal, kind: Kind) -> El {
         .shrink()
         .min_h(0.0)
         .radius(6.0)
-        .fill(if p.dark { p.layer1 } else { p.bg_base })
+        .fill(p.popup_fill(if p.dark { p.layer1 } else { p.bg_base }))
         .elevate(p.raised)
         .child(opencode_ui::scroller::scroller(menu_scroll_key(kind)).hidden(viewport, list))
 }

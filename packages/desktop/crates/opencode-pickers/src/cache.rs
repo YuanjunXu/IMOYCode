@@ -252,7 +252,8 @@ impl PickerCatalog {
     }
 
     /// Replaces the active model list with an uncached slice (used by preview scenes and stories).
-    pub fn set_models(&mut self, models: Vec<Model>) {
+    pub fn set_models(&mut self, mut models: Vec<Model>) {
+        models.sort_by_key(|m| !m.is_chat());
         self.set_models_arc(Arc::new(ParsedModels::from_models(models, self.cache.active_providers)));
         self.cache.active_models = 0;
         self.cache.active_models_providers = self.cache.active_providers;
@@ -600,7 +601,7 @@ impl Pickers {
     pub fn sync_model_groups(&mut self) {
         let (needs_sync, models_cid, providers_cid) = {
             let cat = Tracked::untracked(&self.catalog);
-            let sync = !cat.models.is_empty()
+            let sync = !cat.models.for_management().is_empty()
                 && (cat.cache.active_models_providers != cat.cache.active_providers
                     || (cat.cache.active_models_providers == 0 && !cat.providers.is_empty()))
                 && (cat.cache.active_models != 0 || !cat.providers.is_empty());

@@ -127,7 +127,7 @@ fn build_card(p: &Pal, workspace: bool, copy: CopyStatus, primary: El, close_btn
         .role("dialog")
         .label_static(t!("provider.connect.chatgptUsageLimit.title"))
         .radius(12.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .items_center()
         .px(32.0)
         .pt(36.0)

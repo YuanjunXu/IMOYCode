@@ -36,6 +36,7 @@ pub(crate) struct RawPromotion<'a> {
 
 /// Shared slim-model record written identically from `&Value` and zero-DOM streams.
 pub(crate) struct RawModel<'a> {
+    pub(crate) kind: Option<Cow<'a, str>>,
     pub(crate) enabled: bool,
     pub(crate) deprecated: bool,
     pub(crate) id: Option<Cow<'a, str>>,
@@ -57,7 +58,7 @@ pub(crate) struct RawModel<'a> {
 impl Default for RawModel<'_> {
     fn default() -> Self {
         Self {
-            enabled: true, deprecated: false, id: None, provider_id: None, provider: None,
+            kind: None, enabled: true, deprecated: false, id: None, provider_id: None, provider: None,
             name: None, family: None, context: None, released: None, cost: None,
             tools: false, inputs: ModelInputs::EMPTY, package: None, variants: Vec::new(), speed: None, promotion: None,
         }
@@ -150,6 +151,20 @@ fn write_raw_experimental(m: &mut ObjWriter<'_>, speed: Option<&RawSpeed<'_>>, p
 
 /// Writes one slimmed model entry in fixed key order, shared by `&Value` and zero-DOM encoders.
 pub(crate) fn write_slim_model_item(arr: &mut ArrWriter<'_>, raw: &RawModel<'_>) -> JsonResult {
+    // 非对话模型只需要管理页展示字段。
+    if let Some(kind) = raw.kind.as_deref().filter(|k| !k.is_empty() && *k != "chat") {
+        if !raw.enabled || raw.deprecated { return Ok(()); }
+        return arr.item(|buf| write_obj(buf, |m| {
+            m.str("type", kind)?;
+            m.opt_str("id", raw.id.as_deref())?;
+            write_raw_provider(m, raw)?;
+            m.opt_str("name", raw.name.as_deref())?;
+            if raw.provider_id.as_deref().or(raw.provider.as_deref()) == Some("opencode") {
+                write_raw_limit_cost(m, None, raw.cost.as_ref())?;
+            }
+            Ok(())
+        }));
+    }
     let family = raw.family.as_deref().filter(|s| !s.is_empty());
     if !raw.enabled || raw.deprecated {
         let Some(id) = raw.id.as_deref() else { return Ok(()) };
@@ -226,6 +241,7 @@ pub(super) fn write_slim_models(raw: &Value, out: &mut Vec<u8>) -> JsonResult {
             .filter_map(|x| x["id"].as_str().or_else(|| x.as_str()).map(Cow::Borrowed))
             .collect();
         let raw_model = RawModel {
+            kind: v["type"].as_str().map(Cow::Borrowed),
             enabled: v["enabled"].as_bool().unwrap_or(true),
             deprecated: v["status"].as_str() == Some("deprecated"),
             id: v["id"].as_str().map(Cow::Borrowed),

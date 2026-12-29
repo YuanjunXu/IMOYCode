@@ -7,14 +7,14 @@ use opencode_i18n::{key, t};
 use opencode_ui::focus::FocusExt;
 use opencode_ui::popup::PopupHost;
 use opencode_ui::virtual_key::with_prefixed_key;
-use rune::{Color, Drag, El, Key, KeyEvent, Phase, Span, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Drag, El, Key, KeyEvent, Phase, Span, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 use opencode_runtime::detail::{Activity, Category, Detail, PRESETS, Placement, preset_description};
-use opencode_ui::palette::{Elevate as _, Pal};
+use opencode_ui::palette::Pal;
 
 use crate::host::SettingsHost;
 use crate::preferences::{self, PreferenceKey, PreferencePage, PreferenceRow, RowDescription};
-use crate::{BackgroundActivity, Choice as _, TimelineWidth, change_settings, list, neutral_lift, switch};
+use crate::{BackgroundActivity, Choice as _, TimelineWidth, change_settings, list, switch};
 
 const BODY: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 const LINE: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
@@ -241,8 +241,7 @@ fn scale(ops: &dyn TimelineOps, p: &Pal, at: Option<usize>, value_text: &str) ->
     let frac = at.unwrap_or_default() as f32 / (STOPS - 1) as f32;
     let track_bg = if p.dark { p.layer2 } else { p.q.layer4 };
     let marker = opencode_ui::palette::token(p.dark, if p.dark { "grey-700" } else { "grey-500" }).unwrap_or(p.icon_faint);
-    let grey300 = opencode_ui::palette::token(p.dark, "grey-300").unwrap_or(p.switch_thumb);
-    let accent = p.bg_accent.mix(Color::WHITE, 0.1);
+    let accent = p.bg_accent;
     let dots = (0..STOPS).fold(row().key("stops").pin(Some(-4.0), Some(-3.0), Some(-4.0), None).h(8.0).justify_between(), |r, i| {
         r.child(el().size(8.0, 8.0).radius(4.0).fill(if at.is_some_and(|at| i <= at) { accent } else { marker }))
     });
@@ -265,9 +264,9 @@ fn scale(ops: &dyn TimelineOps, p: &Pal, at: Option<usize>, value_text: &str) ->
                     .size(16.0, 16.0)
                     .radius(8.0)
                     .center()
-                    .gradient(p.bg_accent.mix(Color::WHITE, 0.2), p.bg_accent)
+                    .fill(accent)
                     .border(0.5, p.q.border_strong)
-                    .child(el().size(8.0, 8.0).radius(4.0).fill(grey300).border(0.5, p.q.border_strong)),
+                    .child(el().size(8.0, 8.0).radius(4.0).fill(p.icon_contrast).border(0.5, p.q.border_strong)),
             )
             .child(el().grow(1.0 - frac))
     });
@@ -332,7 +331,7 @@ fn advanced(s: &dyn SettingsHost, ops: &dyn TimelineOps, p: &Pal, d: &Detail, cu
         .child(row().w(88.0).pl(8.0).center().child(text(t!("settings.timeline.collapse")).font(LINE).color(p.muted)));
     let n = Category::ALL.len();
     let list = Category::ALL.iter().enumerate().fold(
-        col().key("timeline-detail-list").w_full().mt(8.0).radius(8.0).fill(p.layer2).border(0.5, p.border).border_layout(),
+        col().key("timeline-detail-list").w_full().mt(8.0).radius(8.0).border(0.5, p.border).border_layout(),
         |l, (i, c)| l.child(category(ops, p, d, *c, i + 1 == n)),
     );
     c = c.child(columns).child(list);
@@ -355,13 +354,12 @@ fn category(ops: &dyn TimelineOps, p: &Pal, d: &Detail, c: Category, last: bool)
                 .center()
                 .radius(4.0)
                 .focus_default(p)
-                .fill(p.q.neutral)
-                .elevate(neutral_lift(p))
-                .hover(p.hover)
+                .fill(p.row_fill(!hidden))
+                .hover(p.row_hover(!hidden))
                 .press(p.pressed),
             c,
         )
-        .child(icon(if hidden { &ic::OUTLINE_EYE_SLASH } else { &ic::OUTLINE_EYE }, 16.0).color(if hidden { p.icon_muted } else { p.icon }));
+        .child(icon(if hidden { &ic::OUTLINE_EYE_SLASH } else { &ic::OUTLINE_EYE }, 16.0).color(p.row_ink(!hidden, p.icon_muted)));
     let activity = row()
         .grow(1.0)
         .shrink()

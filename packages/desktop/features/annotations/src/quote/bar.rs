@@ -187,7 +187,7 @@ fn bar_frame_shell(p: &Pal, truncated: bool, button: El) -> El {
         .gap(2.0)
         .center_y()
         .radius(8.0)
-        .fill(composer_fill(p))
+        .fill(p.popup_fill(composer_fill(p)))
         // --v2-elevation-raised.
         .elevate(p.raised)
         // It comes, goes and moves at once.

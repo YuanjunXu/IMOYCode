@@ -12,7 +12,7 @@ use opencode_ui::keymap::Bind;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::PopupHost;
 use opencode_ui::style::UI;
-use rune::{Color, El, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 
 use super::{header_with, page_with};
 use crate::host::SettingsHost;
@@ -344,9 +344,9 @@ fn placement_radio_face(p: &Pal, pl: DockPlacement, label: &'static str, on: boo
         .px(10.0)
         .center()
         .radius(4.0)
-        .fill(if on { p.bg_base } else { Color::TRANSPARENT })
-        .hover(if on { p.bg_base } else { p.hover })
-        .child(text(label).font(UI).color(if on { p.text } else { p.muted }))
+        .fill(p.row_fill(on))
+        .hover(p.row_hover(on))
+        .child(text(label).font(UI).color(p.row_ink(on, p.muted)))
 }
 
 /// Side or Bottom: where the terminal opens.

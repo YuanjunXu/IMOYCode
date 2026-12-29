@@ -265,7 +265,7 @@ fn build_subagent_row_shell(p: &Pal, it: &Running, name: String, model: Option<&
 fn build_panel_frame(knobs: &Knobs, p: &Pal, id: &str, width: f32, label: String, rows: El) -> El {
     with_prefixed_key("activity-panel-", id, |k| col().key(k))
         .role("menu").label(label).above(format!("activity-chip-{id}"), 8.0).w(width).radius(PANEL_RADIUS)
-        .fill(p.layer1).elevate(p.floating).clip_soft(0.0)
+        .fill(p.popup_fill(p.layer1)).elevate(p.floating).clip_soft(0.0)
         .transition(session_view::popover::motion::transition(knobs, rune::Side::Top, rune::Align::Start))
         .child(rows)
 }

@@ -38,6 +38,7 @@ it.live("reports full_codemode on by default in dev builds", () =>
       location: expect.objectContaining({ directory: result.project }),
       data: {
         full_codemode: true,
+        home_memory: true,
         mcp_apps: true,
         sidebar_multi_select: true,
         no_project: true,
@@ -51,6 +52,7 @@ it.live("reports full_codemode off by default in releases", () =>
     const result = yield* request({ channel: "latest" })
     expect(result.body.data).toEqual({
       full_codemode: false,
+      home_memory: false,
       mcp_apps: false,
       sidebar_multi_select: false,
       no_project: false,
@@ -64,12 +66,14 @@ it.live("follows the project's opencode.json", () =>
     const off = yield* request({ channel: "dev", project: { experimental: { full_codemode: false } } })
     expect(on.body.data).toEqual({
       full_codemode: true,
+      home_memory: false,
       mcp_apps: false,
       sidebar_multi_select: false,
       no_project: false,
     })
     expect(off.body.data).toEqual({
       full_codemode: false,
+      home_memory: true,
       mcp_apps: true,
       sidebar_multi_select: true,
       no_project: true,
@@ -87,12 +91,14 @@ it.live("lets OPENCODE_FLAGS override config", () =>
     const off = yield* request({ channel: "dev", overrides: "-full_codemode" })
     expect(on.body.data).toEqual({
       full_codemode: true,
+      home_memory: false,
       mcp_apps: false,
       sidebar_multi_select: false,
       no_project: false,
     })
     expect(off.body.data).toEqual({
       full_codemode: false,
+      home_memory: true,
       mcp_apps: true,
       sidebar_multi_select: true,
       no_project: true,
@@ -103,6 +109,6 @@ it.live("lets OPENCODE_FLAGS override config", () =>
 it.live("only reports allowlisted flags", () =>
   Effect.gen(function* () {
     const result = yield* request({ channel: "dev", overrides: "all" })
-    expect(Object.keys(result.body.data)).toEqual(["full_codemode", "mcp_apps", "sidebar_multi_select", "no_project"])
+    expect(Object.keys(result.body.data)).toEqual(["full_codemode", "home_memory", "mcp_apps", "sidebar_multi_select", "no_project"])
   }),
 )

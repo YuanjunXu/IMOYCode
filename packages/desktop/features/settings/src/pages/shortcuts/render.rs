@@ -140,7 +140,6 @@ fn section_card_frame(p: &Pal, title: &str, row_els: Vec<El>) -> El {
         .w_full()
         .padding(20.0)
         .radius(6.0)
-        .fill(p.layer1)
         .box_shadow(Pal::ring_in(p.border_muted))
         .children(row_els);
     // Omit outer `.key(...)`: `rune::memo` keys this section with `settings-shortcuts-section-{title}`.
@@ -254,8 +253,8 @@ fn record_keys_button_face(p: &Pal, active: bool) -> El {
         .center_y()
         .radius(4.0)
         .focus_inset(p)
-        .fill(if active { p.pressed } else { rune::Color::TRANSPARENT })
-        .hover(if active { p.pressed } else { p.hover })
+        .fill(p.row_fill(active))
+        .hover(p.row_hover(active))
         .press(p.pressed)
         .help(tooltip)
         .help_above();
@@ -263,16 +262,16 @@ fn record_keys_button_face(p: &Pal, active: bool) -> El {
         btn = btn
             .w(24.0)
             .justify_center()
-            .child(icon(&ic::KEYBOARD, 16.0).color(if active { p.text } else { p.icon_muted }));
+            .child(icon(&ic::KEYBOARD, 16.0).color(p.row_ink(active, p.icon_muted)));
     } else {
         btn = btn
             .px(8.0)
             .gap(5.0)
-            .child(icon(&ic::KEYBOARD, 14.0).color(if active { p.text } else { p.icon_muted }))
+            .child(icon(&ic::KEYBOARD, 14.0).color(p.row_ink(active, p.icon_muted)))
             .child(
                 text(caption.to_owned())
                     .font(if active { KEYS_BUTTON } else { TITLE })
-                    .color(if active { p.text } else { p.muted }),
+                    .color(p.row_ink(active, p.muted)),
             );
     }
     btn

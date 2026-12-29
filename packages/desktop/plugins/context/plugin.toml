@@ -2,6 +2,6 @@
 id = "context"
 name = "Context"
 version = "0.3.0"
-contract = "1.15"
+contract = "1.24"
 description = "A session's context window breakdown: proportional map, growth over time, and granular source ledger"
 entry = "init.js"

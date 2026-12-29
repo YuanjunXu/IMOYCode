@@ -2,8 +2,8 @@
 //! the overlay dialog over its scrim, `Badge`, the loader's status row, provider marks and the
 //! MCP status dot.
 
-use rune::{Color, El, Icon, MotionIntent, Spring, TextStyle, Transition, col, el, icon, row, text};
-use rune_kit::{Badge, Button, ButtonVariant};
+use rune::{Color, Curve, Easing, El, Icon, MotionIntent, Spring, TextStyle, Transition, col, el, icon, row, text};
+use rune_kit::{Badge, Button, ButtonVariant, headless};
 use crate::focus::FocusExt;
 use crate::palette::{Elevate as _, Pal, kit};
 use crate::virtual_key::with_prefixed_key;
@@ -48,6 +48,11 @@ pub fn search_surface(p: &Pal, field: El, focused: bool, typed: bool) -> El {
     } else {
         field.fill(p.search_bg).hover(p.layer2)
     };
+    field_focus(p, field, focused)
+}
+
+/// 输入框聚焦时在内部描边，保持原有布局。
+pub fn field_focus(p: &Pal, field: El, focused: bool) -> El {
     if focused {
         field.box_shadow(rune::Shadow { spread: 1.0, color: p.v2.border_focus, inset: true, ..rune::Shadow::default() })
     } else {
@@ -57,6 +62,56 @@ pub fn search_surface(p: &Pal, field: El, focused: bool, typed: bool) -> El {
 
 pub fn search_field(p: &Pal, edit: &rune::TextEdit, field: El) -> El {
     search_surface(p, field, edit.focused, !edit.text.is_empty())
+}
+
+/// 基础开关，按下时滑块向轨道中心伸展。
+pub fn basic_switch(p: &Pal, on: bool, disabled: bool) -> headless::Switch {
+    const HIT_WIDTH: f32 = 52.0;
+    const HIT_HEIGHT: f32 = 28.0;
+    const WIDTH: f32 = 40.0;
+    const HEIGHT: f32 = 22.0;
+    const INSET: f32 = 2.0;
+    const THUMB: f32 = HEIGHT - 2.0 * INSET;
+    const PRESS_SCALE_X: f32 = 1.18;
+    const PRESS_OFFSET: f32 = THUMB * (PRESS_SCALE_X - 1.0) / 2.0;
+    const SLIDE: Curve = Curve::tween(0.28, Easing::cubic(0.28, 1.38, 0.44, 1.0));
+    const PRESS: Curve = Curve::tween(0.12, Easing::cubic(0.2, 0.8, 0.22, 1.0));
+
+    let (fill, knob) = match (on, p.forced) {
+        (true, _) => (p.bg_accent, p.switch_thumb),
+        (false, true) => (p.text, p.bg_base),
+        (false, false) => (p.switch_off, Color::WHITE),
+    };
+    let thumb = el()
+        .key("thumb")
+        .absolute(if on { WIDTH - INSET - THUMB } else { INSET }, INSET)
+        .size(THUMB, THUMB)
+        .radius(THUMB / 2.0)
+        .fill(knob)
+        .frame_motion(SLIDE)
+        .group_press_scale_xy(PRESS_SCALE_X, 0.96)
+        .press_offset(if on { -PRESS_OFFSET } else { PRESS_OFFSET }, 0.0)
+        .press_motion(PRESS, PRESS);
+    let track = el()
+        .key("control")
+        .size(WIDTH, HEIGHT)
+        .mx((HIT_WIDTH - WIDTH) / 2.0)
+        .my((HIT_HEIGHT - HEIGHT) / 2.0)
+        .radius(HEIGHT / 2.0)
+        .fill(fill)
+        .motion(Spring::new(0.2, 0.0))
+        .a11y_hidden()
+        .child(thumb);
+    let k = kit(p);
+    let root = row()
+        .center()
+        .radius(HIT_HEIGHT / 2.0)
+        .focus_default(p)
+        .press_group()
+        .child(k.disabled_dim_alpha(track, disabled, 0.48));
+    let root = if k.touch_controls() { root.min_h(44.0) } else { root };
+    let root = if disabled { not_allowed(root, true) } else { root.cursor(rune::Cursor::Pointer) };
+    headless::Switch::new(on, root).disabled(disabled)
 }
 
 /// `button-v2` at size normal: 28 tall, 11 in from each side, 6 pt corners. rune-kit's older
@@ -71,10 +126,38 @@ pub fn button(label: impl Into<String>, variant: ButtonVariant) -> Button {
 #[inline(never)]
 #[allow(deprecated)]
 fn button_inner(label: String, variant: ButtonVariant) -> Button {
-    Button::new(label.clone())
+    let button = Button::new(label.clone())
         .variant(variant)
         .size(rune_kit::ButtonSize::Normal)
-        .label_with(move |font, ink| text(label).key("label").font(font.features("\"tnum\"")).color(ink))
+        .label_with(move |font, ink| text(label).key("label").font(font.features("\"tnum\"")).color(ink));
+    match variant {
+        ButtonVariant::Contrast | ButtonVariant::Submit => button.skin_with(|mut skin| {
+            skin.sheen = None;
+            skin
+        }),
+        _ => button,
+    }
+}
+
+/// 选中或展开时沿用导航项配色，保留按钮原有的尺寸和交互。
+pub fn choice_button(p: &Pal, button: Button, selected: bool) -> Button {
+    if !selected {
+        return button;
+    }
+    let (fill, hover, ink) = (p.row_active, p.row_hover(true), p.accent_hover);
+    button.skin_with(move |skin| rune_kit::ButtonSkin { fill, hover, ink, icon: ink, ..skin })
+}
+
+/// Rune 的下拉框展开时使用悬停色，只覆盖当前触发器的取色。
+pub fn select_trigger(p: &Pal, select: rune_kit::Select, open: bool) -> El {
+    let mut k = kit(p);
+    if open {
+        let c = &mut std::sync::Arc::make_mut(&mut k).c;
+        c.hover = p.row_active;
+        c.text_base = p.accent_hover;
+        c.icon_muted = p.accent_hover;
+    }
+    select.open(open).trigger(&k)
 }
 
 /// A disabled control under the pointer: official's `cursor: not-allowed` (`button.css:112-344`,
@@ -221,14 +304,13 @@ pub fn sized_modal(key: &str, p: &Pal, size: DialogSize, fit: Fit, win: [f32; 2]
     modal(key, p, sized(card, size, fit, win), kept.then(|| size.top(win[1])))
 }
 
-/// Dialog content uses one corner geometry; searchable lists keep their base surface
-/// (packages/ui/src/overlays/dialog/dialog.css).
+/// 表单和列表弹窗在深色模式下使用不同底色。
 #[derive(Clone, Copy)]
 pub enum DialogKind { Form, List }
 
 pub fn dialog_card(p: &Pal, kind: DialogKind) -> El {
     let fill = match kind { DialogKind::Form => p.layer1, DialogKind::List => p.bg_base };
-    col().role("dialog").radius(12.0).fill(fill).elevate(p.overlay)
+    col().role("dialog").radius(12.0).fill(p.popup_fill(fill)).elevate(p.overlay)
         .motion(rune::Spring::NONE)
 }
 

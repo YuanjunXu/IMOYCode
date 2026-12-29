@@ -109,7 +109,7 @@ fn placeholder(s: &App, selected: Option<&model::Project>) -> String {
     }
 }
 
-/// The results panel: `rounded-[12px] bg-base`, the floating elevation, 6 out from the field on
+/// The results panel: `rounded-[12px]`, the floating elevation, 6 out from the field on
 /// every side but the bottom; `pt-9` keeps the field's room, then `pt-4` before the results.
 #[allow(clippy::too_many_arguments)]
 fn panel(s: &App, p: &Pal, selected: Option<&model::Project>, results: &[&SessionInfo], active: Option<&str>, width: f32, window_h: f32, narrow: bool) -> El {
@@ -195,7 +195,7 @@ fn panel(s: &App, p: &Pal, selected: Option<&model::Project>, results: &[&Sessio
         .pin(Some(-6.0), Some(-6.0), Some(-6.0), None)
         .pt(36.0 + 16.0)
         .radius(12.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .elevate(p.floating)
         .transition(rune::Transition::none())
         .motion(rune::Spring::NONE)
@@ -231,7 +231,8 @@ fn result_row(
         h.finish()
     };
     rune::memo(row_key, row_ver, || {
-        let parts = super::row::Parts::of_meta(s, p, ses, &meta, labels_w, show_project, stacked, 6.0);
+        let ink = p.row_ink(selected, p.text);
+        let parts = super::row::Parts::of_meta(s, p, ses, &meta, labels_w, show_project, stacked, 6.0, ink);
         let (id, hover_id) = (ses.id.clone(), ses.id.clone());
         let mut r = row()
             .key(row_key)

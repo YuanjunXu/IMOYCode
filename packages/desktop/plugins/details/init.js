@@ -45,7 +45,7 @@ const FLYOUT = Object.freeze({
     w: 280,
     py: 2,
     radius: 6,
-    fill: "surface-1",
+    fill: "surface-popup",
     shadow: "floating",
 });
 
@@ -358,7 +358,7 @@ module.exports = plugin.defineWindow((ctx) => {
                         pad: 2,
                         gap: 2,
                         radius: 6,
-                        fill: "surface-1",
+                        fill: "surface-popup",
                         shadow: "floating",
                     },
                     [headingRow(false), ui.col(ROWS, rows)]
@@ -513,7 +513,7 @@ module.exports = plugin.defineWindow((ctx) => {
                         pad: 2,
                         gap: 2,
                         radius: 6,
-                        fill: dark ? "surface-1" : "bg-base",
+                        fill: dark ? "surface-1" : "bg-popup",
                         shadow: "raised",
                     },
                     [headingRow(true), ui.col(ROWS, rows)]

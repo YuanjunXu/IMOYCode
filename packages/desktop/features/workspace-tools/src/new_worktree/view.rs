@@ -168,7 +168,7 @@ fn picker_inner(host: &dyn NewWorktreeHost, p: &Pal, ops: &dyn picker_ops::Picke
             b.clone(),
         ));
     }
-    // `w-[243px] rounded-lg bg-layer-01`, `--v2-elevation-floating`, 4 pt under the trigger.
+    // `w-[243px] rounded-lg`, `--v2-elevation-floating`, 4 pt under the trigger.
     let surface = ops
         .wire_surface(
             col()
@@ -176,7 +176,7 @@ fn picker_inner(host: &dyn NewWorktreeHost, p: &Pal, ops: &dyn picker_ops::Picke
                 .role("dialog")
                 .label_static(opencode_i18n::t!("rune.branch.choose"))
                 .focus_return(TRIGGER)
-                .w(243.0).radius(8.0).fill(p.layer1).elevate(p.floating).clip_soft(0.0)
+                .w(243.0).radius(8.0).fill(p.popup_fill(p.layer1)).elevate(p.floating).clip_soft(0.0)
                 .transition(Transition::none()).motion(rune::Spring::NONE),
         )
         .child(search)

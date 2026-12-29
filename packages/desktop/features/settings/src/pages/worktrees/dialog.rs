@@ -212,7 +212,7 @@ fn dialog_inner(s: &dyn SettingsHost, p: &Pal, hooks: &DialogHooks<'_>) -> Vec<E
             .role("dialog")
             .label(title)
             .radius(12.0)
-            .fill(p.layer1)
+            .fill(p.popup_fill(p.layer1))
             .elevate(p.overlay),
         attempt,
     )

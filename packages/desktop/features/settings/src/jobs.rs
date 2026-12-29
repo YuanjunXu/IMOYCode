@@ -13,6 +13,7 @@ use rune::Tx;
 use serde_json::{Value, json};
 
 use crate::host::SettingsHost;
+use crate::pages::experimental::{FlagEvent, ServerFlag, step_flag};
 use crate::pages::extensions;
 use crate::pages::plugin_update;
 use crate::pages::project::Field as ProjectField;
@@ -104,7 +105,8 @@ pub enum SettingsRequest {
         value: String,
         previous: String,
     },
-    SetMcpApps {
+    SetFlag {
+        flag: ServerFlag,
         key: ServerKey,
         value: bool,
     },
@@ -152,12 +154,11 @@ pub enum PluginUpdateResult {
     Failed(String),
 }
 
-/// Result of a [`SettingsRequest`], applied on the UI thread by [`apply_reply`].
-/// Failure when toggling the server's `experimental.mcp_apps` flag.
 #[derive(Clone, Debug)]
-pub enum McpAppsSaveError {
+pub enum FlagSaveError {
     Wire(WireError),
     Overridden,
+    Unverified,
 }
 
 #[derive(Clone, Debug)]
@@ -234,10 +235,11 @@ pub enum SettingsReply {
         previous: String,
         failed: Option<WireError>,
     },
-    McpAppsSaved {
+    FlagSaved {
+        flag: ServerFlag,
         key: ServerKey,
         value: bool,
-        outcome: Result<(), McpAppsSaveError>,
+        outcome: Result<(), FlagSaveError>,
     },
     GoUsageLoaded {
         key: ServerKey,
@@ -445,26 +447,26 @@ pub async fn execute_request(srv: &Server, request: SettingsRequest) -> Settings
             let failed = srv.write("PATCH", "/api/experimental/config", Some(body)).await.err();
             SettingsReply::ServerShellSaved { key, previous, failed }
         }
-        SettingsRequest::SetMcpApps { key, value } => {
+        SettingsRequest::SetFlag { key, flag, value } => {
             let outcome = if let Err(e) = srv.write(
                 "PATCH",
                 "/api/experimental/config",
-                Some(json!({ "experimental": { "mcp_apps": value } })),
+                Some(json!({ "experimental": { (flag.key()): value } })),
             ).await {
-                Err(McpAppsSaveError::Wire(e))
+                Err(FlagSaveError::Wire(e))
             } else if let Err(e) = srv.write("POST", "/api/location/reload", None).await {
-                Err(McpAppsSaveError::Wire(e))
+                Err(FlagSaveError::Wire(e))
             } else {
                 match srv.flags(None).await {
-                    opencode_kit::client::FlagsOutcome::Loaded { flags, .. }
-                        if (flags.get("mcp_apps").copied() == Some(true)) != value =>
-                    {
-                        Err(McpAppsSaveError::Overridden)
-                    }
-                    _ => Ok(()),
+                    opencode_kit::client::FlagsOutcome::Loaded { flags, .. } => match flags.get(flag.key()) {
+                        Some(&actual) if actual == value => Ok(()),
+                        Some(_) => Err(FlagSaveError::Overridden),
+                        None => Err(FlagSaveError::Unverified),
+                    },
+                    _ => Err(FlagSaveError::Unverified),
                 }
             };
-            SettingsReply::McpAppsSaved { key, value, outcome }
+            SettingsReply::FlagSaved { key, flag, value, outcome }
         }
         SettingsRequest::LoadGoUsage { key, active_dir, generation } => {
             let path = format!("/api/experimental/usage/limits{}", location_query(active_dir.as_deref()));
@@ -666,23 +668,30 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
                 host.on_server_shell_changed(&key);
             }
         }
-        SettingsReply::McpAppsSaved { key, value, outcome } => {
+        SettingsReply::FlagSaved { key, flag, value, outcome } => {
             tx.instant();
-            crate::pages::experimental::step_mcp_apps(
-                &mut host.settings_pages_mut().mcp_apps,
-                crate::pages::experimental::McpAppsEvent::Saved { server: key.clone() },
+            step_flag(
+                &mut host.settings_pages_mut().flags[flag as usize],
+                FlagEvent::Saved { server: key.clone() },
             );
             match outcome {
-                Ok(()) => host.on_mcp_apps_changed(&key, Some(value), tx),
-                Err(McpAppsSaveError::Overridden) => {
-                    host.on_mcp_apps_changed(&key, None, tx);
+                Ok(()) => host.on_flag_changed(&key, flag, Some(value), tx),
+                Err(FlagSaveError::Overridden) => {
+                    host.on_flag_changed(&key, flag, None, tx);
                     host.toast_fail(
                         t!("common.requestFailed").into(),
-                        t!("rune.settings.experimental.row.mcpApps.overridden").into(),
+                        match flag {
+                            ServerFlag::McpApps => t!("rune.settings.experimental.row.mcpApps.overridden"),
+                            ServerFlag::HomeMemory => t!("rune.settings.experimental.row.homeMemory.overridden"),
+                        }.into(),
                     );
                 }
-                Err(McpAppsSaveError::Wire(e)) => {
-                    host.on_mcp_apps_changed(&key, None, tx);
+                Err(FlagSaveError::Unverified) => {
+                    host.on_flag_changed(&key, flag, None, tx);
+                    host.toast_fail(t!("common.requestFailed").into(), t!("rune.settings.experimental.unverified").into());
+                }
+                Err(FlagSaveError::Wire(e)) => {
+                    host.on_flag_changed(&key, flag, None, tx);
                     host.toast_failed_wire(t!("common.requestFailed").into(), &e);
                 }
             }

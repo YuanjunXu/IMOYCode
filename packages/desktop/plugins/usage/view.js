@@ -100,7 +100,7 @@ function line(dir, words, style, color, extra) {
     return ui.text(words, props);
 }
 
-// `Panel`: 8 pt corners, a 0.5 `border-base` edge on `bg-base`, 16 above and below.
+// `Panel`: 8 pt corners, a 0.5 `border-base` edge, 16 above and below.
 function panel(gap, children) {
     return ui.frame(
         {
@@ -108,7 +108,7 @@ function panel(gap, children) {
             py: 16,
             gap,
             radius: 8,
-            fill: "bg-base",
+            fill: "bg-popup",
             border: "border-base",
             borderWidth: 0.5,
         },

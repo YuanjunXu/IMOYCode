@@ -14,9 +14,9 @@ pub struct Pal {
     pub dark: bool,
     /// The theme painted, as an index into `themes::all` (0 is OpenCode's default).
     pub theme: usize,
-    /// The system's contrast theme paints the window (`themes::contrast`): where official's look
-    /// shows a highlight only as a faint wash, the app adds an edge in the text colour so it
-    /// stands out at least 3:1.
+    /// 系统对比度主题直接使用系统配色。
+    pub system_contrast: bool,
+    /// 对比度主题或增强对比度设置下，给浅色高亮补上描边。
     pub forced: bool,
     /// High-readability timeline calibration active for this palette.
     pub readable: bool,
@@ -101,8 +101,10 @@ pub struct Pal {
     pub on_fill: Color,
     /// The scrim behind the delete confirmation; a chosen theme's `overlay-simple-overlay-scrim`.
     pub dim: Color,
-    /// The settings switch's thumb (Desktop's `grey-200`, a little darker in dark).
+    /// 开启时的滑块使用主色上的对比色。
     pub switch_thumb: Color,
+    /// 关闭时的轨道底色。
+    pub switch_off: Color,
     /// The surface lift under a just-arrived prompt.
     pub lift: Color,
     /// A chosen theme's code colours (Desktop's `syntax-*`); None for the default, whose code
@@ -111,7 +113,7 @@ pub struct Pal {
     /// Every theme's code colours, the default's included: replies' code blocks, as
     /// Desktop's `markdown.worker.ts` colours them.
     pub syntax: Code,
-    /// `text-text-accent-hover`: a link under the pointer.
+    /// 选中行的文字、图标和悬停链接。
     pub accent_hover: Color,
     /// Desktop's code block fill: the v1 `background-stronger` (`.highlights`).
     pub code_bg: Color,
@@ -127,22 +129,20 @@ pub struct Pal {
 }
 
 impl Pal {
-    pub fn row_fill(&self, active: bool) -> Color {
-        if active { self.row_active } else { Color::TRANSPARENT }
-    }
+    /// 浅色弹窗统一用白底，深色和系统对比度主题沿用原色。
+    pub fn popup_fill(&self, themed: Color) -> Color { self.popup_override().unwrap_or(themed) }
+    fn popup_override(&self) -> Option<Color> { (!self.dark && !self.system_contrast).then_some(Color::WHITE) }
 
-    pub fn row_hover(&self, active: bool) -> Color {
-        if active { Color::TRANSPARENT } else { self.hover }
-    }
+    pub fn row_fill(&self, active: bool) -> Color { if active { self.row_active } else { Color::TRANSPARENT } }
+
+    pub fn row_hover(&self, active: bool) -> Color { if active { Color::TRANSPARENT } else { self.hover } }
 
     /// 行尾渐变需要不透明的悬停底色。
     pub fn row_hover_surface(&self, active: bool) -> Color {
         if active { self.row_active } else { over(self.bg_base, self.hover, self.hover.a) }
     }
 
-    pub fn row_ink(&self, active: bool, idle: Color) -> Color {
-        if active { self.accent_hover } else { idle }
-    }
+    pub fn row_ink(&self, active: bool, idle: Color) -> Color { if active { self.accent_hover } else { idle } }
 
     /// `box-shadow: 0 0 0 0.5px c`, the hairline of Desktop's elevations: just outside the box,
     /// at its fractional width, as Chromium draws a box-shadow. A `border` snaps to whole device
@@ -512,6 +512,7 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
     };
     let c = |id: Tok| t.color(id);
     let (text, layer2, bg_accent) = (c(k!("text-text-base")), c(k!("background-bg-layer-02")), c(k!("background-bg-accent")));
+    let bg_base = c(k!("background-bg-base"));
     let on_fill = c(k!("text-text-contrast"));
     let (themed, success, danger, code_bg) = (theme > 0 && !fell_back, c(k!("state-fg-success")), c(k!("state-fg-danger")), c(k!("background-stronger")));
     let (diff_add, diff_del) = if themed { (c(k!("syntax-diff-add")), c(k!("syntax-diff-delete"))) } else { (success, danger) };
@@ -531,12 +532,12 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
         operator: c(k!("syntax-operator")),
         regexp: t.try_color(k!("syntax-regexp")).unwrap_or(code_text_base),
     };
+    let system_contrast = is_contrast(theme);
     Pal {
-        dark, theme, readable, generation, on_fill,
-        // The contrast theme's highlights, also over any theme when the system asks for more contrast.
-        forced: raised || is_contrast(theme),
+        dark, theme, readable, generation, on_fill, system_contrast,
+        forced: raised || system_contrast,
         dim: if themed { c(k!("overlay-simple-overlay-scrim")) } else { Color::BLACK.alpha(if dark { 0.5 } else { 0.25 }) },
-        switch_thumb: if dark { hex_or("#d9d9d9", Color::WHITE) } else { Color::WHITE },
+        switch_thumb: on_fill, switch_off: flat(text.alpha(0.48), bg_base),
         lift: if dark { text } else { Color::WHITE },
             term_fg: c(k!("text-stronger")),
         diff_add, diff_del, accent_hover: c(k!("text-text-accent-hover")), code_bg,
@@ -561,7 +562,7 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
         v1_icon_warning: c(k!("state-fg-warning")),
         v1_icon_strong: text,
         v1_icon_weak: c(k!("icon-icon-faint")),
-        bg_base: c(k!("background-bg-base")), bg_deep: c(k!("background-bg-deep")),
+        bg_base, bg_deep: c(k!("background-bg-deep")),
         layer1: c(k!("background-bg-layer-01")), layer2, layer3: c(k!("background-bg-layer-03")),
         contrast: c(k!("background-bg-contrast")), text, muted: c(k!("text-text-muted")),
         faint: c(k!("text-text-faint")), accent: c(k!("text-text-accent")),
@@ -576,7 +577,7 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
         frost: t.alpha(c(k!("background-bg-base")), 0.92), success, danger, warning: c(k!("state-fg-warning")), bg_accent,
         interactive: c(k!("icon-interactive-base")), search_bg: t.alpha(layer2, 0.6),
         inline_code_bg: t.alpha(text, 0.08), selection: t.alpha(c(k!("text-text-accent")), 0.3),
-        field_selection: crate::field_selection::field_selection(dark, active_sel, (is_contrast(theme) || (raised && !cfg!(target_os = "macos"))).then(|| (bg_accent, on_fill)), |c, a| t.alpha(c, a)),
+        field_selection: crate::field_selection::field_selection(dark, active_sel, (system_contrast || (raised && !cfg!(target_os = "macos"))).then(|| (bg_accent, on_fill)), |c, a| t.alpha(c, a)),
         timeline_selection: if dark { t.alpha(c(k!("blue-400")), 0.25) } else { t.alpha(c(k!("blue-1100")), 0.1) },
         cancelled: pick(k!("state-fg-warning"), k!("yellow-900")), avatar_fg: c(k!("avatar-fg")),
         avatars: AVATAR_TOKENS.map(|(bg, border)| (c(bg), c(border))),
@@ -585,7 +586,7 @@ fn build(theme: usize, generation: u64, dark: bool, raised: bool, readable: bool
             selected: c(k!("background-bg-layer-02")),
             neutral: c(k!("background-bg-button-neutral")), neutral_ring: pick(k!("alpha-light-20"), k!("alpha-dark-14")),
             neutral_shadow: pick(k!("alpha-dark-40"), k!("alpha-dark-10")), submit: c(k!("background-bg-icon-button-contrast")),
-            submit_ring: t.alpha(c(k!("border-border-focus")), 0.4), submit_text: c(k!("icon-icon-inverse")),
+            submit_ring: t.alpha(c(k!("border-border-focus")), 0.4), submit_text: c(k!("icon-icon-contrast")),
             contrast_text: on_fill, focus: c(k!("border-border-focus")), dot: c(k!("grey-300")),
         },
     }
@@ -749,9 +750,7 @@ pub fn pal(dark: bool) -> Arc<Pal> {
     })
 }
 
-/// The one rune-kit Kit, for markdown, code, diffs and the odometer: OpenCode's kit, its
-/// colours taken from `p` in a chosen theme so it follows the theme (the default keeps it as is).
-/// Cached per theme generation and released when themes reload or unload.
+/// 按主题版本缓存 Rune 控件的配色。
 pub fn kit(p: &Pal) -> Arc<Kit> {
     let srgb = rune::theme::blends_srgb();
     if p.theme == 0 {
@@ -762,9 +761,7 @@ pub fn kit(p: &Pal) -> Arc<Kit> {
     cached_by_generation(&LOCAL_KITS, &KITS, key, p.generation, |k| k.1, || kit_from(p))
 }
 
-/// The timeline's and Settings' scroll bar thumb, as OpenCode Desktop's ScrollView draws it
-/// (scroll-view.css): an overlay hidden at rest and shown while the pointer is over the area or it
-/// scrolls, a 4 point `border_muted` pill that turns `border_strong` under the pointer.
+/// 时间线和设置页共用的滚动条样式。
 pub fn scroll_bar(p: &Pal) -> ScrollBarStyle {
     ScrollBarStyle::scroll_view(&kit(p)).thumb(p.border_muted).thumb_hover(p.q.border_strong)
 }
@@ -780,13 +777,23 @@ fn kit_from(p: &Pal) -> Kit {
     (c.border_base, c.border_muted, c.border_strong) = (p.border, p.border_muted, p.q.border_strong);
     (c.hover, c.pressed, c.scrim) = (p.hover, p.pressed, p.scrim);
     let v = &p.v2;
+    (c.submit_fg, c.submit_icon, c.submit_highlight) = (p.on_fill, p.icon_contrast, Color::TRANSPARENT);
+    (c.contrast_hover, c.contrast_pressed, c.submit_hover) = (v.contrast_hover, v.contrast_pressed, v.contrast_hover);
+    (c.std_text, c.text_weak, c.knob_on) = (p.text, p.muted, p.icon_contrast);
     (c.bg_inverse, c.text_inverse, c.icon_inverse, c.icon_accent) = (v.bg_inverse, v.text_inverse, v.icon_inverse, v.icon_accent);
     for (state, theirs, fg) in [(&mut c.success, v.success, p.diff_add), (&mut c.danger, v.danger, p.diff_del), (&mut c.warning, v.warning, p.warning), (&mut c.info, v.info, p.info)] {
         *state = rune_kit::StateColors { fg, icon: fg, ..theirs };
     }
-    // The system contrast theme (`forced-colors: active`): fields draw a text-colour edge and
-    // focus as a ring in its highlight, the accent there (opencode#65100).
-    k.forced = is_contrast(p.theme).then_some(p.bg_accent);
+    k.metrics.checkbox = Some(rune_kit::CheckboxColors {
+        fill: p.bg_accent, border: p.bg_accent, mark: p.icon_contrast,
+        unchecked_border: Some(p.q.border_strong), ..rune_kit::CheckboxColors::kit(&k)
+    });
+    k.metrics.segmented_look = Some(rune_kit::SegmentedLook {
+        indicator_fill: p.row_active, active_ink: p.accent_hover, ..rune_kit::SegmentedLook::kit(&k)
+    });
+    k.metrics.popup_backdrop = p.popup_override().map(|fill| rune_kit::PopupBackdrop::tinted(0.0, fill));
+    // 系统对比度主题用高亮色绘制焦点环（opencode#65100）。
+    k.forced = p.system_contrast.then_some(p.bg_accent);
     k
 }
 

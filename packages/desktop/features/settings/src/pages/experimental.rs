@@ -13,9 +13,23 @@ use crate::jobs::{SettingsJob, SettingsRequest};
 use crate::preferences::{self, PreferenceKey, PreferencePage, PreferenceRow};
 use crate::{Settings, list};
 
-/// Explicit save state machine for the server-backed `mcp_apps` toggle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServerFlag {
+    McpApps,
+    HomeMemory,
+}
+
+impl ServerFlag {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::McpApps => "mcp_apps",
+            Self::HomeMemory => "home_memory",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum McpAppsState {
+pub enum FlagState {
     #[default]
     Idle,
     Saving {
@@ -24,59 +38,48 @@ pub enum McpAppsState {
     },
 }
 
-pub enum McpAppsEvent {
+pub enum FlagEvent {
     Toggle { server: ServerKey, value: bool },
     Saved { server: ServerKey },
 }
 
-pub fn step_mcp_apps(state: &mut McpAppsState, event: McpAppsEvent) {
+pub fn step_flag(state: &mut FlagState, event: FlagEvent) {
     match event {
-        McpAppsEvent::Toggle { server, value } => {
-            *state = McpAppsState::Saving { server, optimistic: value };
+        FlagEvent::Toggle { server, value } => {
+            *state = FlagState::Saving { server, optimistic: value };
         }
-        McpAppsEvent::Saved { server } => {
-            if matches!(state, McpAppsState::Saving { server: s, .. } if *s == server) {
-                *state = McpAppsState::Idle;
+        FlagEvent::Saved { server } => {
+            if matches!(state, FlagState::Saving { server: s, .. } if *s == server) {
+                *state = FlagState::Idle;
             }
         }
     }
 }
 
-/// MCP Apps run on native desktop only, when the active server can be configured.
-pub fn mcp_apps_visible(s: &dyn SettingsHost) -> bool {
-    #[cfg(target_arch = "wasm32")]
-    {
-        let _ = s;
-        false
+pub fn flag_value(s: &dyn SettingsHost, flag: ServerFlag) -> Option<bool> {
+    if !s.can_write() {
+        return None;
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    let server = s.active_server_key();
+    if let FlagState::Saving { server: saving, optimistic } = &s.settings_pages().flags[flag as usize]
+        && *saving == server
     {
-        s.can_write() && s.mcp_apps_flag(&s.active_server_key()).is_some()
+        return Some(*optimistic);
     }
+    s.experimental_flag(&server, flag)
 }
 
-fn mcp_apps_checked(s: &dyn SettingsHost, server: &ServerKey) -> bool {
-    if let McpAppsState::Saving { server: saving, optimistic } = &s.settings_pages().mcp_apps
-        && *saving == *server
-    {
-        return *optimistic;
-    }
-    s.mcp_apps_flag(server) == Some(true)
-}
-
-fn toggle_mcp_apps(host: &mut dyn SettingsHost) {
-    if !host.can_write() {
+fn toggle_flag(host: &mut dyn SettingsHost, flag: ServerFlag) {
+    let Some(current) = flag_value(host, flag) else { return };
+    let server = host.active_server_key();
+    let state = &mut host.settings_pages_mut().flags[flag as usize];
+    if matches!(state, FlagState::Saving { .. }) {
         return;
     }
-    let server = host.active_server_key();
-    let next = !mcp_apps_checked(host, &server);
-    step_mcp_apps(
-        &mut host.settings_pages_mut().mcp_apps,
-        McpAppsEvent::Toggle { server: server.clone(), value: next },
-    );
+    step_flag(state, FlagEvent::Toggle { server: server.clone(), value: !current });
     host.spawn_job(SettingsJob::ForServer {
         server: server.clone(),
-        request: SettingsRequest::SetMcpApps { key: server, value: next },
+        request: SettingsRequest::SetFlag { key: server, flag, value: !current },
     });
 }
 
@@ -109,20 +112,24 @@ pub const PREFERENCES: &[PreferenceRow] = &[
 
 pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let mut rows = preferences::render_rows(s, p, PREFERENCES);
-    if mcp_apps_visible(s) {
-        let server = s.active_server_key();
-        let checked = mcp_apps_checked(s, &server);
-        let control = crate::switch(p, "mcp-apps-switch", checked)
-            .on_press(|host: &mut H| toggle_mcp_apps(host));
-        let row = crate::setting(
-            p,
-            "settings-mcp-apps",
+    let mut insert_at = usize::from(rows.first().is_some_and(|(k, _)| *k == "settings-question-composer"));
+    for (flag, target, id, title, description) in [
+        (
+            ServerFlag::McpApps, "settings-mcp-apps", "mcp-apps-switch",
             t!("rune.settings.experimental.row.mcpApps.title"),
             t!("rune.settings.experimental.row.mcpApps.description"),
-            control,
-        );
-        let insert_at = usize::from(rows.first().is_some_and(|(k, _)| *k == "settings-question-composer"));
-        rows.insert(insert_at, ("settings-mcp-apps", row));
+        ),
+        (
+            ServerFlag::HomeMemory, "settings-home-memory", "home-memory-switch",
+            t!("rune.settings.experimental.row.homeMemory.title"),
+            t!("rune.settings.experimental.row.homeMemory.description"),
+        ),
+    ] {
+        let Some(checked) = flag_value(s, flag) else { continue };
+        let control = crate::switch(p, id, checked).on_press(move |host: &mut H| toggle_flag(host, flag));
+        let row = crate::setting(p, target, title, description, control);
+        rows.insert(insert_at, (target, row));
+        insert_at += 1;
     }
     let developer = s.developer_section(p).map(|section| super::revealable(s, p, "record-glitches", 0.0, section));
     let body = col()

@@ -62,6 +62,8 @@ pub(super) struct ModelMeta {
 #[derive(Clone, Default)]
 pub(super) struct ParsedModels {
     pub(super) models: Box<[Model]>,
+    /// 对话模型位于开头，选择器和模型索引只使用这一段。
+    chat_len: usize,
     /// Parallel per-model context window / input cost / paid flags (same len as `models`).
     meta: Box<[ModelMeta]>,
     /// Indices into `models` sorted by `models[idx].key` ascending for zero-clone `O(log N)` lookup.
@@ -107,6 +109,7 @@ impl ParsedModels {
         }
         let mut out = Self {
             models,
+            chat_len: 0,
             meta,
             by_key: Box::new([]),
             extra_meta: Box::new([]),
@@ -221,13 +224,15 @@ impl ParsedModels {
         }
         let mut models = std::mem::take(&mut self.models).into_vec();
         f(&mut models);
+        models.sort_by_key(|m| !m.is_chat());
         self.models = models.into_boxed_slice();
         self.providers_cid = 0;
         self.rebuild_index(Some(&prev_meta));
     }
 
     pub(super) fn rebuild_index(&mut self, prev_meta: Option<&HashMap<Box<str>, ModelMeta>>) {
-        let mut by_key: Vec<u32> = (0..self.models.len()).filter_map(|i| u32::try_from(i).ok()).collect();
+        self.chat_len = self.models.iter().take_while(|m| m.is_chat()).count();
+        let mut by_key: Vec<u32> = (0..self.chat_len).filter_map(|i| u32::try_from(i).ok()).collect();
         by_key.sort_unstable_by(|&a, &b| {
             self.models[a as usize]
                 .key

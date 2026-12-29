@@ -582,7 +582,7 @@ mod split_bridge {
         row()
             .key("media-lightbox-loading")
             .px(16.0).py(12.0).gap(10.0).center_y().radius(10.0)
-            .fill(p.layer1).border(0.5, p.border_muted).elevate(p.overlay)
+            .fill(p.popup_fill(p.layer1)).border(0.5, p.border_muted).elevate(p.overlay)
             .child(activity_ring_sized(p, 14.0))
             .child(text(t!("common.loading")).font(BODY).color(p.muted))
     }
@@ -626,7 +626,7 @@ mod split_bridge {
         col()
             .key("media-lightbox-failed")
             .w_full().max_w(360.0).padding(18.0).gap(10.0).radius(10.0)
-            .fill(p.layer1).border(0.5, p.border_muted).elevate(p.overlay)
+            .fill(p.popup_fill(p.layer1)).border(0.5, p.border_muted).elevate(p.overlay)
             .child(text(title).font(BODY_MED).color(p.text).wrap().w_full())
             .child(text(detail).font(BODY).color(p.muted).wrap().w_full())
             .child(row().gap(8.0).pt(4.0).child(primary).child(close))

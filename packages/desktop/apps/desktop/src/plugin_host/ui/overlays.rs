@@ -193,7 +193,7 @@ pub(in crate::plugin_host) fn popover_view_impl(app: &App, p: &Pal) -> Vec<El> {
             // `w-80 p-1` inside a 0.5 transparent border (`[data-composer-pill-panel]`).
             .padding(4.5)
             .radius(10.0)
-            .fill(p.layer1)
+            .fill(p.popup_fill(p.layer1))
             .elevate(p.floating)
             .on_press(|_: &mut App| {})
             .child(content);
@@ -341,7 +341,7 @@ fn dialog_card_at(app: &App, p: &Pal, win: [f32; 2]) -> Option<(&'static str, El
         .role("dialog")
         .label(spec.title.clone().unwrap_or_default())
         .radius(radius)
-        .fill(fill)
+        .fill(p.popup_fill(fill))
         .elevate(p.overlay)
         .transition(rune::Transition::none())
         .child(inner);

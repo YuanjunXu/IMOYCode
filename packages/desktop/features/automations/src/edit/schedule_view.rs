@@ -6,7 +6,7 @@ use opencode_i18n::date::{self, Width};
 use opencode_i18n::t;
 use opencode_kit::model::AutomationTrigger;
 use opencode_ui::palette::{Pal, kit};
-use opencode_ui::widgets::button;
+use opencode_ui::widgets::{button, choice_button};
 use rune::{Direction, El, Tx, row, text};
 use rune_kit::{
     Button, ButtonVariant, ControlSize, DateTimeField, DateTimeFieldState, Kit, NumberField,
@@ -337,11 +337,9 @@ fn interval(p: &Pal, k: &Kit, f: &Fields, units: &[Unit], saving: bool, ops: &dy
 fn daily(p: &Pal, k: &Kit, f: &Fields, saving: bool, ops: &dyn ScheduleViewOps) -> El {
     let days = WEEK.map(|day| {
         let on = f.days[day];
+        let day_button = button(date::weekday_name(day as u32, Width::Short), ButtonVariant::Ghost);
         ops.wire_day(
-            button(date::weekday_name(day as u32, Width::Short), if on { ButtonVariant::Contrast } else { ButtonVariant::Neutral })
-                .control_size(ControlSize::Small)
-                .pressed(on)
-                .disabled(saving),
+            choice_button(p, day_button, on).control_size(ControlSize::Small).pressed(on).disabled(saving),
             day,
         )
         .build(k)

@@ -89,7 +89,6 @@ fn leader_section_frame(s: &dyn SettingsHost, p: &Pal, show_dot: bool, controls_
         .w_full()
         .padding(20.0)
         .radius(6.0)
-        .fill(p.layer1)
         .box_shadow(Pal::ring_in(p.border_muted))
         .child(revealable_row(s, p, "terminal-leader-key", 20.0, r));
     section_block(p, "settings-shortcuts-section-leader", None, card)
@@ -100,7 +99,7 @@ fn leader_button_face(p: &Pal, chord: Option<Chord>, recording: bool) -> El {
     let title = t!("rune.settings.shortcuts.leader.title");
     let (a11y_words, content, compact_pad) = if recording {
         let w = t!("settings.shortcuts.pressKeys").to_owned();
-        (w.clone(), text(w).font(KEYS_BUTTON).color(p.text), false)
+        (w.clone(), text(w).font(KEYS_BUTTON).color(p.accent_hover), false)
     } else if let Some(c) = chord {
         let caps = sequence::caps(&[c]);
         (sequence::sentence(&[c]), keycap::chord(p, &caps, KeycapSize::Md, KeycapTone::Row), true)
@@ -117,8 +116,8 @@ fn leader_button_face(p: &Pal, chord: Option<Chord>, recording: bool) -> El {
         .center_y()
         .radius(6.0)
         .focus_default(p)
-        .fill(if recording { p.pressed } else { rune::Color::TRANSPARENT })
-        .hover(if recording { p.pressed } else { p.hover })
+        .fill(p.row_fill(recording))
+        .hover(p.row_hover(recording))
         .press(p.pressed)
         .child(content)
 }

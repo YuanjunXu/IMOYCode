@@ -27,11 +27,12 @@ pub(super) fn grouped(s: &App) -> bool {
 /// then, past a hairline, its sign-in button or its projects. `width` is a row's.
 pub(super) fn groups(s: &App, p: &Pal, dropdown: bool, width: f32) -> El {
     let sel = home_state::selection(s);
+    let base = if dropdown { p.popup_fill(p.bg_base) } else { p.bg_base };
     let mut list = col().key("home-servers").w_full().gap(if dropdown { 4.0 } else { 16.0 });
     for v in &s.kernel.slots.get(&crate::projects::HOME_STATE).servers {
         let collapsed = home_state::collapsed(&v.key);
         let selected = sel.server.as_ref() == Some(&v.key) && sel.directory.is_none();
-        let mut group = col().key(["home-server-", v.key.as_str()].concat()).w_full().gap(4.0).child(server_row(s, p, v, selected, collapsed));
+        let mut group = col().key(["home-server-", v.key.as_str()].concat()).w_full().gap(4.0).child(server_row(s, p, v, selected, collapsed, base));
         let signing = v.sign_in_required() || v.connecting();
         let projects = projects_of(s, v);
         if signing {
@@ -69,7 +70,7 @@ fn hairline(p: &Pal) -> El {
 /// `HomeServerRow`: 28 tall, the row's surface (`view.css`: bg-base, layer-01 hovered or while
 /// its menu is open, layer-03 selected, at 60% while the server is down), the nav button with
 /// its chevron, status and name, and its actions at the end, revealed on hover.
-fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool) -> El {
+fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool, base: Color) -> El {
     let key = v.key.clone();
     let menu = menu_key(&key);
     let menu_open = s.popup.open_at(&menu);
@@ -80,7 +81,7 @@ fn server_row(s: &App, p: &Pal, v: &ServerView, selected: bool, collapsed: bool)
     let can_toggle = healthy && !projects_of(s, v).is_empty();
     let hovered = p.row_hover_surface(selected);
     let surface = |c: Color| if dimmed { c.alpha(c.a * 0.6) } else { c };
-    let shown = if selected || menu_open { hovered } else { p.bg_base };
+    let shown = if selected || menu_open { hovered } else { base };
 
     let chevron_key = key.clone();
     let chevron = el()

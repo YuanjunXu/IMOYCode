@@ -1,13 +1,4 @@
-//! Safe function-pointer hook table, load-state tracking, and unloaded placeholder for the lazy
-//! `settings_about` WebAssembly chunk (`pages::about` view, credits, `legal.svg.body`, web brush
-//! SVG fetch/sanitizer, wordmark scramble poll, and third-party notices dialog).
-//!
-//! Compiled strictly under `target_arch = "wasm32"` because `opencode-feature-settings` has no
-//! `build.rs` check-cfg for split web builds. Native builds bypass this module completely.
-//! `WRITERS_COUNT`, `FALLBACK_OTHERS`, `Wordmark`, and `NoticesState` stay eager; `poll`,
-//! `request_brush_on_open`, `close_notices`, and `notices_dialog` no-op until hooks install.
-//! `opencode-desktop` calls [`install_for`] synchronously before Frame 0 on unsplit web builds
-//! and exclusively from its `settings_about` split loader on split builds.
+//! Web 端按需加载「关于」页和第三方声明。
 
 #![forbid(unsafe_code)]
 
@@ -18,7 +9,7 @@ use std::rc::Rc;
 use opencode_i18n::t;
 use opencode_ui::palette::{Pal, kit};
 use opencode_ui::widgets::{BODY, button};
-use rune::{Cx, El, Tracked, Tx, Waker, col, row, text};
+use rune::{Cx, El, Tracked, Tx, col, row, text};
 use rune_kit::{ButtonVariant, Loader};
 
 use crate::host::SettingsHost;
@@ -36,7 +27,6 @@ pub enum LoadState {
 
 type ViewHook = fn(&dyn Any, &Pal) -> El;
 type PollHook = fn(&mut dyn SettingsHost, f64, &mut Tx) -> bool;
-type RequestBrushHook = fn(Option<Waker>);
 type CloseNoticesHook = fn(&mut dyn SettingsHost);
 type NoticesDialogHook = fn(&dyn Any, &Pal, &dyn Any) -> Vec<El>;
 type ReloadHook = fn(&mut dyn Any);
@@ -45,7 +35,6 @@ type ReloadHook = fn(&mut dyn Any);
 struct AboutHooks {
     view: ViewHook,
     poll: PollHook,
-    request_brush_on_open: RequestBrushHook,
     close_notices: CloseNoticesHook,
     notices_dialog: NoticesDialogHook,
 }
@@ -194,13 +183,6 @@ pub(super) fn poll(s: &mut dyn SettingsHost, now: f64, tx: &mut Tx) -> bool {
     false
 }
 
-/// Triggers the web brush SVG fetch once the `settings_about` hooks are installed (no-op pre-load).
-pub fn request_brush_on_open(waker: Option<Waker>) {
-    if let Some(hooks) = HOOKS.get() {
-        (hooks.request_brush_on_open)(waker);
-    }
-}
-
 pub(super) fn close_notices(host: &mut dyn SettingsHost) {
     if let Some(hooks) = HOOKS.get() {
         (hooks.close_notices)(host);
@@ -269,7 +251,6 @@ fn fallback_view<H: SettingsHost + 'static>(p: &Pal, state: LoadState) -> El {
         .w_full()
         .padding(pad)
         .radius(8.0)
-        .fill(p.layer1)
         .box_shadow(Pal::ring_in(p.border))
         .child(content);
     page(p, "settings-about-page", header(p, t!("settings.tab.about"), ""), card)
@@ -284,7 +265,7 @@ mod cold {
 
     use super::AboutHooks;
     use crate::host::SettingsHost;
-    use crate::pages::about::{notices, poll_impl, request_brush_on_open_impl, view_impl};
+    use crate::pages::about::{notices, poll_impl, view_impl};
 
     fn view_hook<H: SettingsHost + 'static>(host: &dyn Any, p: &Pal) -> El {
         let Some(s) = host.downcast_ref::<H>() else {
@@ -304,7 +285,6 @@ mod cold {
         AboutHooks {
             view: view_hook::<H>,
             poll: poll_impl,
-            request_brush_on_open: request_brush_on_open_impl,
             close_notices: notices::close,
             notices_dialog: notices_dialog_hook::<H>,
         }

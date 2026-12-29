@@ -12,14 +12,14 @@ use opencode_i18n::t;
 use opencode_kit::model::{FreeSplit, Model};
 use opencode_ui::focus::FocusExt;
 use opencode_ui::model_paint::Event as PaintEvent;
-use opencode_ui::palette::{Pal, kit};
+use opencode_ui::models::{self, CatalogRow};
+use opencode_ui::palette::Pal;
 use opencode_ui::popup::{Item, Menu};
 #[cfg(not(target_arch = "wasm32"))]
 use opencode_ui::popup::{self, PopupHost};
 use opencode_ui::virtual_key::with_prefixed_key;
 use opencode_ui::widgets::{self, badge};
 use rune::{Align, Color, Drag, DragHandler, El, Phase, PointerButton, TextEdit, Tx, col, el, icon, row, rule, text};
-use rune_kit::Switch;
 use rune_theme_opencode::icons as ic;
 
 #[cfg(target_arch = "wasm32")]
@@ -165,7 +165,7 @@ pub(super) fn view_any<H: 'static>(host: &dyn Any, p: &Pal) -> El {
 /// The models the search finds, each provider's together by name.
 fn groups(s: &dyn SettingsHost) -> Vec<(String, Vec<&Model>)> {
     let query = s.settings_pages().search.text.trim();
-    group_models_resolved(s.models(), query)
+    group_models_resolved(s.management_models(), query)
 }
 
 fn toggle_provider_fold(s: &mut dyn SettingsHost, provider: &str, tx: &mut Tx) {
@@ -255,7 +255,7 @@ fn retain_mounted_models(s: &dyn SettingsHost, split: &FreeSplit<'_>, managed: O
         let mut count = 0usize;
         for g in split.groups.iter().chain(&split.free) {
             if visible(&g.category) {
-                for m in &g.items {
+                for m in g.items.iter().filter(|m| m.is_chat()) {
                     m.key.hash(&mut h);
                     count += 1;
                 }
@@ -270,7 +270,7 @@ fn retain_mounted_models(s: &dyn SettingsHost, split: &FreeSplit<'_>, managed: O
                 let mut mounted: HashSet<&str> = HashSet::with_capacity(count);
                 for g in split.groups.iter().chain(&split.free) {
                     if visible(&g.category) {
-                        mounted.extend(g.items.iter().map(|m| m.key.as_ref()));
+                        mounted.extend(g.items.iter().filter(|m| m.is_chat()).map(|m| m.key.as_ref()));
                     }
                 }
                 pages.models_paint.retain_keys(|key| mounted.contains(key));
@@ -294,7 +294,7 @@ fn models_empty_state(p: &Pal, searching: bool, query: &str) -> El {
 fn models_page_frame(p: &Pal, switcher: Option<El>, filter: El, sections: Vec<El>) -> El {
     let body = col().key("settings-models").w_full().gap(12.0).children(sections);
     let head = col().w_full().gap(24.0)
-        .child(header_with(p, t!("settings.models.title"), t!("settings.models.description"), switcher))
+        .child(header_with(p, t!("settings.models.title"), t!("rune.settings.models.description"), switcher))
         .child(filter);
     page(p, "settings-models-page", head, body)
 }
@@ -311,6 +311,7 @@ fn collect_console_nested<'a, 'm>(split: &'a FreeSplit<'m>, cg: &ConsoleIds) -> 
 
 const PROVIDER_KEY_PREFIX: &str = "settings-models-provider-";
 const GROUP_MENU_KEY_PREFIX: &str = "settings-models-group-menu-";
+const PROVIDER_MENU_SIZE: f32 = 24.0;
 
 #[inline(never)]
 fn provider_trigger_key(category: &str) -> String {
@@ -375,12 +376,13 @@ fn view_inner<H: ModelsHost>(s: &H, p: &Pal) -> El {
 
 #[inline(never)]
 fn section_header_trigger_face(p: &Pal, key: &str, icon_el: El, title: &str, badge_text: Option<&str>, open: bool) -> El {
-    let mut label = row().gap(8.0).center_y().child(icon_el).child(text(title.to_owned()).font(NAME).color(p.text));
+    let mut label = row().shrink().min_w(0.0).gap(8.0).center_y().child(icon_el)
+        .child(text(title.to_owned()).font(NAME).color(p.text).truncate().shrink().min_w(0.0));
     if let Some(ws) = badge_text {
         label = label.child(badge(p, ws));
     }
     row().key(key.to_owned()).role("button").label(title.to_owned()).expanded(open)
-        .shrink().min_w(0.0).h(28.0).pt(4.0).pr(8.0).pb(4.0).pl(4.0).gap(4.0).center_y().radius(4.0).focus_default(p)
+        .w_full().h(28.0).padding(4.0).pr(8.0).gap(4.0).center_y().radius(4.0).focus_inset(p)
         .child(
             el().size(20.0, 20.0).center()
                 // `.settings-models-group-chevron` (`provider-group.tsx:100`): default 16 pt `<Icon name="chevron-down" />`.
@@ -390,23 +392,29 @@ fn section_header_trigger_face(p: &Pal, key: &str, icon_el: El, title: &str, bad
 }
 
 #[inline(never)]
-#[allow(clippy::too_many_arguments)]
-fn section_header_trigger<H: ModelsHost>(
-    p: &Pal,
-    key: &str,
-    fold_key: String,
-    icon_el: El,
-    title: String,
-    badge_text: Option<&str>,
-    open: bool,
-    searching: bool,
-) -> El {
-    let trigger = section_header_trigger_face(p, key, icon_el, &title, badge_text, open);
+fn fold_trigger<H: ModelsHost>(trigger: El, fold_key: &str, searching: bool) -> El {
     if searching {
-        trigger.disabled(true)
-    } else {
-        trigger.hover(p.layer2).on_press(move |s: &mut H, tx: &mut Tx| <H as ModelsHost>::with_host_mut(s, |h| toggle_provider_fold(h, &fold_key, tx)))
+        return trigger.disabled(true);
     }
+    let fold_key = fold_key.to_owned();
+    trigger.on_press(move |s: &mut H, tx: &mut Tx| <H as ModelsHost>::with_host_mut(s, |h| toggle_provider_fold(h, &fold_key, tx)))
+}
+
+#[inline(never)]
+fn section_header<H: ModelsHost>(p: &Pal, trigger: El, fold_key: &str, dots: Option<El>, menu_open: bool, searching: bool) -> El {
+    let trigger = fold_trigger::<H>(trigger, fold_key, searching);
+    let header = row().key("settings-models-group-header").w_full().center_y().radius(4.0)
+        .fill(if menu_open { p.layer2 } else { Color::TRANSPARENT });
+    let header = if searching { header } else { header.hover(p.layer2) };
+    header_with_menu(header, trigger, dots, 8.0, 2.0, 0.0)
+}
+
+// 菜单独立响应点击，折叠按钮的焦点框覆盖整行。
+#[inline(never)]
+fn header_with_menu(header: El, trigger: El, dots: Option<El>, gap: f32, top: f32, end: f32) -> El {
+    let Some(dots) = dots else { return header.child(trigger); };
+    header.child(trigger.pr(gap + PROVIDER_MENU_SIZE + end))
+        .child(dots.pin(None, Some(top), Some(end), None))
 }
 
 #[inline(never)]
@@ -414,7 +422,7 @@ fn models_digest(s: &dyn SettingsHost, models: &[&Model]) -> u64 {
     let mut h = DefaultHasher::new();
     models.len().hash(&mut h);
     for m in models {
-        (&*m.key, &*m.name, s.model_visible(m)).hash(&mut h);
+        (&*m.key, &*m.name, m.kind, m.is_chat() && s.model_visible(m)).hash(&mut h);
     }
     h.finish()
 }
@@ -426,9 +434,9 @@ fn console_rail_face(p: &Pal) -> El {
 }
 
 #[inline(never)]
-fn console_section_frame(trigger: El, open: bool, rail_and_cards: Option<(El, Vec<El>)>) -> El {
+fn console_section_frame(header: El, open: bool, rail_and_cards: Option<(El, Vec<El>)>) -> El {
     let mut section = col().key("settings-models-console").w_full().gap(12.0).pb(if open { 12.0 } else { 0.0 })
-        .child(row().key("settings-models-group-header").w_full().h(28.0).center_y().child(trigger));
+        .child(header);
     if let Some((rail, cards)) = rail_and_cards {
         section = section.child(col().key("settings-models-console-groups").ml(14.0).pl(16.0).child(rail).child(col().w_full().gap(8.0).children(cards)));
     }
@@ -448,10 +456,11 @@ fn console_section<H: ModelsHost>(
     open: bool,
     searching: bool,
 ) -> El {
-    let trigger = section_header_trigger::<H>(
-        p, "trigger", CONSOLE_GROUP_KEY.to_owned(), widgets::provider_mark("opencode", p.icon),
-        t!("provider.connect.opencode.name").to_owned(), Some(&cg.workspace), open, searching,
+    let trigger = section_header_trigger_face(
+        p, "trigger", widgets::provider_mark("opencode", p.icon),
+        t!("provider.connect.opencode.name"), Some(&cg.workspace), open,
     );
+    let header = section_header::<H>(p, trigger, CONSOLE_GROUP_KEY, None, false, searching);
     let rail_and_cards = open.then(|| {
         let count = nested.len();
         let cards: Vec<El> = nested.iter().enumerate().map(|(idx, (provider, models))| {
@@ -464,7 +473,7 @@ fn console_section<H: ModelsHost>(
         }
         (rail, cards)
     });
-    console_section_frame(trigger, open, rail_and_cards)
+    console_section_frame(header, open, rail_and_cards)
 }
 
 /// Nested card for a Console-managed provider (`ProviderModelGroup`, `provider-group.tsx:225-293`),
@@ -483,7 +492,7 @@ fn console_provider_card<H: ModelsHost>(
 ) -> El {
     let menu_open = with_prefixed_key(GROUP_MENU_KEY_PREFIX, provider, |a| <H as ModelsHost>::popup_open_at(s, a));
     let name = models.first().map(|m| m.group.as_str());
-    let rows_hash = open.then(|| models_digest(host, models));
+    let rows_hash = (models.iter().any(|m| m.is_chat()), open.then(|| models_digest(host, models)));
     let version = (
         provider,
         name,
@@ -507,18 +516,18 @@ fn console_provider_card<H: ModelsHost>(
 #[inline(never)]
 fn console_provider_trigger_face(p: &Pal, provider: &str, name: &str, open: bool) -> El {
     with_prefixed_key("settings-models-trigger-", provider, |k| row().key(k)).role("button").label(name.to_owned()).expanded(open)
-        .grow(1.0).shrink().min_w(0.0).min_h(48.0).px(16.0).py(12.0).gap(8.0).center_y().radius(8.0).focus_inset(p)
+        .w_full().min_h(48.0).px(16.0).py(12.0).gap(8.0).center_y().radius(8.0).focus_inset(p)
         .child(widgets::provider_mark(provider, p.icon))
         .child(text(name.to_owned()).font(NAME).color(p.text).truncate().shrink().min_w(0.0))
         .child(opencode_ui::style::turn_icon(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted), if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 }).mirror_in_rtl())
 }
 
 #[inline(never)]
-fn console_provider_card_frame(p: &Pal, trigger: El, dots: El, menu_open: bool, rows: Option<Vec<El>>, trailing_mb: bool) -> El {
+fn console_provider_card_frame(p: &Pal, trigger: El, dots: Option<El>, menu_open: bool, rows: Option<Vec<El>>, trailing_mb: bool) -> El {
     let header = row().key("header").w_full().center_y().radius(8.0)
-        .fill(if menu_open { p.layer2 } else { Color::TRANSPARENT }).hover(p.layer2)
-        .child(trigger).child(row().pr(12.0).center_y().child(dots));
-    let mut card = col().w_full().radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border_muted)).clip_rounded(8.0).child(header);
+        .fill(if menu_open { p.layer2 } else { Color::TRANSPARENT }).hover(p.layer2);
+    let header = header_with_menu(header, trigger, dots, 16.0, 12.0, 12.0);
+    let mut card = col().w_full().radius(8.0).box_shadow(Pal::ring_in(p.border_muted)).clip_rounded(8.0).child(header);
     if let Some(rows) = rows {
         let n = rows.len();
         let mut inner = col().w_full().px(16.0).child(rule(0.5, p.border));
@@ -536,8 +545,8 @@ fn console_provider_card_frame(p: &Pal, trigger: El, dots: El, menu_open: bool, 
 #[inline(never)]
 fn build_provider_visibility_menu() -> Menu {
     Menu::new(t!("common.moreOptions")).align(Align::End).gap(4.0)
-        .item(Item::new("enable", t!("settings.models.enableAll")))
-        .item(Item::new("disable", t!("settings.models.disableAll")))
+        .item(Item::new("enable", t!("rune.settings.models.showChat")))
+        .item(Item::new("disable", t!("rune.settings.models.hideChat")))
 }
 
 #[inline(never)]
@@ -546,11 +555,10 @@ fn build_console_provider_card<H: ModelsHost>(
     host: &dyn SettingsHost, p: &Pal, provider: &str, models: &[&Model], open: bool, searching: bool, trailing_mb: bool, anchor: String, menu_open: bool,
 ) -> El {
     let name = console_provider_name(provider, models);
-    let fold = provider.to_owned();
     let trigger = console_provider_trigger_face(p, provider, &name, open);
-    let trigger = if searching { trigger.disabled(true) } else { trigger.on_press(move |s: &mut H, tx: &mut Tx| <H as ModelsHost>::with_host_mut(s, |h| toggle_provider_fold(h, &fold, tx))) };
-    let dots = provider_visibility_menu::<H>(p, anchor, provider, false, menu_open);
-    let rows = open.then(|| models.iter().map(|m| model_row::<H>(host, p, m)).collect());
+    let trigger = fold_trigger::<H>(trigger, provider, searching);
+    let dots = models.iter().any(|m| m.is_chat()).then(|| provider_visibility_menu::<H>(p, anchor, provider, false, menu_open));
+    let rows = open.then(|| category_rows::<H>(host, p, models));
     console_provider_card_frame(p, trigger, dots, menu_open, rows, trailing_mb)
 }
 
@@ -559,7 +567,7 @@ fn build_console_provider_card<H: ModelsHost>(
 #[inline(never)]
 fn provider_visibility_menu<H: ModelsHost>(p: &Pal, anchor: String, provider: &str, free: bool, menu_open: bool) -> El {
     let (provider_for_menu, anchor_click) = (provider.to_owned(), anchor.clone());
-    <H as ModelsHost>::dots_menu_button(p, anchor, t!("common.moreOptions"), 24.0, menu_open, move |s: &mut H, tx: &mut Tx| {
+    <H as ModelsHost>::dots_menu_button(p, anchor, t!("common.moreOptions"), PROVIDER_MENU_SIZE, menu_open, move |s: &mut H, tx: &mut Tx| {
         let pid = provider_for_menu.clone();
         <H as ModelsHost>::open_menu(
             s,
@@ -591,7 +599,7 @@ fn group<H: ModelsHost>(
     let menu_open = with_prefixed_key(GROUP_MENU_KEY_PREFIX, category, |a| <H as ModelsHost>::popup_open_at(s, a));
     let provider_id = models.first().map_or(category, |m| m.provider());
     let group_name = (!free).then(|| models.first().map(|m| m.group.as_str()));
-    let rows_hash = open.then(|| models_digest(host, models));
+    let rows_hash = (models.iter().any(|m| m.is_chat()), open.then(|| models_digest(host, models)));
     let version = (
         category,
         provider_id,
@@ -624,9 +632,8 @@ fn group_display_name(category: &str, models: &[&Model], free: bool) -> String {
 }
 
 #[inline(never)]
-fn group_frame(p: &Pal, trigger: El, dots: El, rows: Option<Vec<El>>) -> El {
-    let mut section = col().w_full().gap(12.0).pb(if rows.is_some() { 12.0 } else { 0.0 })
-        .child(row().key("settings-models-group-header").w_full().h(28.0).gap(8.0).center_y().justify_between().child(trigger).child(dots));
+fn group_frame(p: &Pal, header: El, rows: Option<Vec<El>>) -> El {
+    let mut section = col().w_full().gap(12.0).pb(if rows.is_some() { 12.0 } else { 0.0 }).child(header);
     if let Some(rows) = rows {
         section = section.child(catalog(p, "settings-models-list", rows));
     }
@@ -640,10 +647,21 @@ fn build_group<H: ModelsHost>(
 ) -> El {
     let provider_id = models.first().map_or(category, |m| m.provider());
     let name = group_display_name(category, models, free);
-    let trigger = section_header_trigger::<H>(p, &provider_trigger_key(category), category.to_owned(), widgets::provider_mark(provider_id, p.icon), name, None, open, searching);
-    let dots = provider_visibility_menu::<H>(p, anchor, provider_id, free, menu_open);
-    let rows = open.then(|| models.iter().map(|m| model_row::<H>(host, p, m)).collect());
-    group_frame(p, trigger, dots, rows)
+    let trigger = section_header_trigger_face(p, &provider_trigger_key(category), widgets::provider_mark(provider_id, p.icon), &name, None, open);
+    let dots = models.iter().any(|m| m.is_chat()).then(|| provider_visibility_menu::<H>(p, anchor, provider_id, free, menu_open));
+    let header = section_header::<H>(p, trigger, category, dots, menu_open, searching);
+    let rows = open.then(|| category_rows::<H>(host, p, models));
+    group_frame(p, header, rows)
+}
+
+fn category_rows<H: ModelsHost>(host: &dyn SettingsHost, p: &Pal, models: &[&Model]) -> Vec<El> {
+    models::rows(models).map(|row| match row {
+        CatalogRow::Heading(kind, count) => models::heading(p, kind, count).h(36.0),
+        CatalogRow::Model(m) if m.is_chat() => model_row::<H>(host, p, m),
+        CatalogRow::Model(m) => with_prefixed_key("settings-model-", &m.key, |k| {
+            models::available_row(p, m).key(k).py(16.0)
+        }),
+    }).collect()
 }
 
 #[inline(never)]
@@ -664,9 +682,9 @@ fn build_model_row<H: ModelsHost>(p: &Pal, m: &Model, shown: bool) -> El {
     let drag = DragHandler::new(move |s: &mut H, d: &mut Drag, tx: &mut Tx| {
         <H as ModelsHost>::with_host_mut(s, |h| paint_model_drag(h, &drag_key, shown, d, tx));
     });
-    let switch = Switch::new(shown).web().label(m.name.to_string()).hide_label()
+    let switch = widgets::basic_switch(p, shown, false).label(m.name.to_string())
         .on_toggle_tx(move |s: &mut H, tx: &mut Tx| <H as ModelsHost>::with_host_mut(s, |h| toggle_model_visibility(h, &key, !shown, tx)))
-        .build(&kit(p))
+        .build()
         .on_drag_handler(drag.clone());
     model_row_frame(p, &m.name, switch)
         .on_layout_tx(move |s: &mut H, rect: [f32; 4], tx: &mut Tx| <H as ModelsHost>::with_host(&*s, |h| record_model_rect(h, &layout_key, rect, tx)))

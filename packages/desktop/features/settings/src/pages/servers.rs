@@ -337,7 +337,7 @@ fn shell_row<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal, server: &Ser
 fn card(p: &Pal, rows: Vec<El>) -> El {
     let n = rows.len();
     rows.into_iter().enumerate().fold(
-        col().key("settings-server-list").w_full().px(20.0).radius(8.0).fill(p.layer1).box_shadow(Pal::ring_in(p.border_muted)),
+        col().key("settings-server-list").w_full().px(20.0).radius(8.0).box_shadow(Pal::ring_in(p.border_muted)),
         |l, (at, r)| if at + 1 < n { l.child(r.pb(16.0)).child(rule(0.5, p.border)).child(el().h(16.0)) } else { l.child(r) },
     )
 }

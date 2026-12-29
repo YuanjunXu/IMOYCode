@@ -244,7 +244,7 @@ fn results_with_inner(
             if icons {
                 let mark = match &e.project {
                     Some(dir) => s.project_badge(p, s.project_at(dir), &e.title),
-                    None => icon(e.icon, 16.0).color(p.icon_muted),
+                    None => icon(e.icon, 16.0).color(p.row_ink(at == active, p.icon_muted)),
                 };
                 r = r.child(el().size(16.0, 16.0).center().child(mark));
             }
@@ -282,6 +282,6 @@ fn highlight(p: &Pal, fold: &rune_kit::search::Fold, title: &str, query: &str, a
     let t = text(title.to_owned()).font(ROW).color(p.text).truncate().shrink().min_w(0.0);
     match fold.find(title, query).first() {
         Some(r) => t.spans(vec![rune::Span::new(r.start, r.end).color(p.row_ink(active, p.accent))]),
-        None => t,
+        None => t.color(p.row_ink(active, p.text)),
     }
 }

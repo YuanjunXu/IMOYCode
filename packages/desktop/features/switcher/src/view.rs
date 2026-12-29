@@ -292,7 +292,7 @@ fn dialog_inner(host: &dyn SwitcherHost, p: &Pal, w: f32, max_h: f32, ops: &dyn 
             .w(w)
             .h(header + scroll_h)
             .radius(12.0)
-            .fill(p.bg_base)
+            .fill(p.popup_fill(p.bg_base))
             .elevate(p.overlay)
             .clip_soft(0.0)
             .transition(Transition::none())
@@ -394,7 +394,7 @@ fn section_shell(p: &Pal, group: &'static str, bare: bool, last: bool, pb: f32) 
         .pb(if last { 0.0 } else { pb })
         .role("group")
         .label(group)
-        .children((!bare).then(|| dlg::compact_group_heading(p, "header", group).w_full().fill(p.bg_base).sticky_top(0.0).a11y_hidden()))
+        .children((!bare).then(|| dlg::compact_group_heading(p, "header", group).w_full().fill(p.popup_fill(p.bg_base)).sticky_top(0.0).a11y_hidden()))
 }
 
 fn finish_results(s: &dyn SwitcherHost, p: &Pal, mut results: El, is_empty: bool, mut content_h: f32) -> (El, f32) {

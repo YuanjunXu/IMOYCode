@@ -181,7 +181,7 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn ProjectsOps, p: &Pal) -> El {
 /// `settings-project-empty-card`: the folder, No projects yet, and Add project.
 #[inline(never)]
 fn empty(p: &Pal, ops: &dyn ProjectsOps) -> El {
-    let add = ops.wire_empty_add(widgets::button(t!("home.project.add"), ButtonVariant::Neutral).icon(&ic::PLUS)).build(&kit(p));
+    let add = ops.wire_empty_add(widgets::button(t!("home.project.add"), ButtonVariant::Contrast).icon(&ic::PLUS)).build(&kit(p));
     col()
         .key("settings-project-empty-card")
         .w_full()
@@ -190,7 +190,6 @@ fn empty(p: &Pal, ops: &dyn ProjectsOps) -> El {
         .gap(8.0)
         .items_center()
         .radius(8.0)
-        .fill(p.layer1)
         .box_shadow(Pal::ring_in(p.border_muted))
         .child(icon(&ic::FOLDER, 24.0).color(p.icon_muted).mb(8.0))
         .child(text(t!("settings.projects.empty.title")).font(FOLD).color(p.text).wrap().align(Align::Center))
@@ -209,7 +208,6 @@ fn project_list(s: &dyn SettingsHost, ops: &dyn ProjectsOps, p: &Pal, key: &str,
         .role("list")
         .w_full()
         .radius(8.0)
-        .fill(p.layer1)
         .box_shadow(Pal::ring_in(p.border_muted))
         .clip_rounded(8.0);
     for (i, x) in projects.iter().enumerate() {

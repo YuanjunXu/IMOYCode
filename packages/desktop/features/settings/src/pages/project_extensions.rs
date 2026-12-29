@@ -433,8 +433,10 @@ fn tabs<H: ConsoleHost>(p: &Pal, on: Tab) -> El {
             .center()
             .radius(6.0)
             .on_press(move |s: &mut H, tx: &mut Tx| <H as ConsoleHost>::with_host_mut(s, |h| select_tab(h, tab, tx)))
-            .child(text(label).font(TAB).color(if picked { p.text } else { p.muted }));
-        list = list.child(if picked { pill.fill(p.layer3).box_shadow(Pal::ring_in(p.border_muted)) } else { pill.hover(p.hover) });
+            .fill(p.row_fill(picked))
+            .hover(p.row_hover(picked))
+            .child(text(label).font(TAB).color(p.row_ink(picked, p.muted)));
+        list = list.child(if picked { pill.box_shadow(Pal::ring_in(p.border_muted)) } else { pill });
     }
     list
 }

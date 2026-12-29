@@ -243,7 +243,7 @@ impl<'a> JsonScanner<'a> {
     #[inline] fn bytes(&self) -> &'a [u8] { self.src.as_bytes() }
     #[inline] pub(crate) fn peek(&self) -> Option<u8> { self.bytes().get(self.pos).copied() }
 
-    fn skip_ws(&mut self) {
+    pub(crate) fn skip_ws(&mut self) {
         while self.bytes().get(self.pos).is_some_and(|c| matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
             self.pos += 1;
         }

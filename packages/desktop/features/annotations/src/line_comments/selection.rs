@@ -176,7 +176,7 @@ fn toolbar_shell(p: &Pal, button: El) -> El {
         .keeps_text_selection()
         .padding(2.0)
         .radius(8.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.raised)
         .child(button)
 }

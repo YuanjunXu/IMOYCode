@@ -684,9 +684,8 @@ function mcpRow(env, view, item, directory, key, mt, compact) {
     const trailing =
         item.status === "needs_auth" && item.integrationID
             ? signInButton(env, item, busy, blocked, follow)
-            : // `ui.switch` keeps a settings row's 4 around it; here the 16 switch sits 6 from the
-              // row's top, bottom and end (`.session-mcp-row`).
-              ui.box({ m: -4, opacity: blocked ? 0.5 : null }, [
+            : // 抵消设置行开关的外沿留白。
+              ui.box({ m: -4 }, [
                   ui.switch({
                       key: `details-switch-${item.name}`,
                       checked: !disabled,
@@ -914,7 +913,7 @@ lists.drawer = function (env, view, service, directory, compact, dark) {
             pad: 2,
             gap: 2,
             radius: 6,
-            fill: dark ? "surface-1" : "bg-base",
+            fill: dark ? "surface-1" : "bg-popup",
             shadow: "raised",
         },
         children

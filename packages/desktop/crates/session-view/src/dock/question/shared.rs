@@ -488,7 +488,7 @@ pub(super) fn progress<S: DockHost>(s: &S, p: &Pal, f: &Form, bound: &std::rc::R
 pub(super) fn mark(p: &Pal, picked: bool, keyboard: bool, unpicked: Option<Color>) -> El {
     let b = el().key("box").size(16.0, 16.0).center().radius(4.0).motion(Spring::NONE);
     let b = if picked {
-        b.fill(p.bg_accent).gradient(Color::WHITE.alpha(0.2), Color::WHITE.alpha(0.0))
+        b.fill(p.bg_accent)
     } else if let Some(fill) = unpicked {
         b.fill(fill)
     } else {

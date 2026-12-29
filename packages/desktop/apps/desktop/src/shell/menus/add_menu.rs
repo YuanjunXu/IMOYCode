@@ -636,7 +636,7 @@ fn menu_impl(s: &App, p: &Pal) -> Option<[El; 2]> {
     let mut menu = col()
         .key("add-menu").role("menu").label_static(t!("ui.common.add"))
         .focusable(true).tab_index(-1).no_focus_ring()
-        .above("add", 6.0).min_w(180.0).padding(2.0).radius(6.0).fill(p.layer1).elevate(p.floating)
+        .above("add", 6.0).min_w(180.0).padding(2.0).radius(6.0).fill(p.popup_fill(p.layer1)).elevate(p.floating)
         .transition(crate::popover::motion::transition(&s.diag.knobs, rune::Side::Top, rune::Align::Start))
         .instant_changes().on_key(App::add_key).on_press(|_: &mut App| {});
     if let Some(pk) = active_plugin {

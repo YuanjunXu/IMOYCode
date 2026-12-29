@@ -21,6 +21,7 @@ features/annotations/src/line_comments/view.rs | ResizeRow | 1 | the v1 comment 
 features/settings/src/pages/project.rs | ResizeRow | 1 | the startup script field's grip: a textarea with resize: vertical (packages/ui/src/forms/textarea/textarea.css:60)
 
 # The hand official keeps: its CSS says pointer and Desktop's reset does not name the element
+crates/opencode-ui/src/widgets.rs | Pointer | 1 | 基础开关 ui-kit/index.html:711 .switch
 crates/session-view/src/compaction.rs | Pointer | 1 | the quiet compaction divider: packages/session-ui/src/components/session-compaction.css:38
 crates/session-view/src/fold.rs | Pointer | 1 | a user message's Read more: packages/session-ui/src/components/message-part.css:248 [data-slot=user-message-fold-toggle]
 crates/session-view/src/tools/execute.rs | Pointer | 3 | Execute's +N more, call row, and output row triggers: packages/session-ui/src/components/message-part.css:1052,1073
@@ -54,7 +55,7 @@ crates/browser-pane/src/surface.rs | dynamic | 1 | the web page's own cursor, as
 features/browser/src/comment.rs | Default | 1 | a page note's editor, over the page's cursor
 
 # not-allowed on a disabled control: Desktop's reset is `:not(:disabled)`, so official's `cursor: not-allowed` stays
-crates/opencode-ui/src/widgets.rs | NotAllowed | 1 | `not_allowed`, for a disabled button-v2 that is not loading: packages/ui/src/actions/button/button.css:112-344, submit.css:79 (a loading one keeps the arrow, button.css:232)
+crates/opencode-ui/src/widgets.rs | NotAllowed | 1 | `not_allowed`, for a disabled button-v2 that is not loading: packages/ui/src/actions/button/button.css:112-344, submit.css:79 (a loading one keeps the arrow, button.css:232), and disabled switches: packages/ui/src/forms/switch/switch.css:146, ui-kit/index.html:733
 crates/session-view/src/dock/mod.rs | NotAllowed | 1 | a dock's disabled button (button-v2): packages/ui/src/actions/button/button.css:112-344, submit.css:79
 apps/desktop/src/session/composer/location_missing/view.rs | NotAllowed | 1 | the disabled moving button in the location dock footer (matching session_view::dock::button): packages/app/src/session/composer/location-missing.tsx:165,176 disabled
 crates/session-view/src/dock/question/shared.rs | NotAllowed | 1 | a progress segment while sending (a disabled button): packages/session-ui/src/components/question-prompt.css:140
@@ -63,7 +64,6 @@ features/settings/src/pages/worktrees.rs | NotAllowed | 2 | More options and Del
 features/office/src/pages.rs | NotAllowed | 1 | a disabled preview control (ghost-muted IconButton): packages/ui/src/actions/icon-button/icon-button.css:126
 apps/desktop/src/shell/view/home/projects.rs | NotAllowed | 1 | Add project while the server is down (IconButton disabled, packages/app/src/home/projects/view.tsx:250): icon-button.css:126
 apps/desktop/src/shell/view/home/servers.rs | NotAllowed | 1 | a server row's Add project while it is down (IconButton disabled, packages/app/src/home/projects/view.tsx:541): icon-button.css:126
-apps/desktop/src/plugin_host/ui/nodes.rs | NotAllowed | 1 | a plugin's disabled switch: packages/ui/src/forms/switch/switch.css:146
 
 # The arrow over what Rune would give the hand: a plain link in official has no cursor of its own
 crates/session-view/src/turn_errors.rs | Default | 1 | a limit/Go notice's Switch model button or Go next-step/upgrade link: plain button or <a>, packages/session-ui/src/timeline-next/row.tsx:1536,1720 & base.css:84
@@ -80,7 +80,6 @@ crates/session-view/src/turn_errors.rs | link | 1 | Switch model or Go next-step
 features/connect/src/steps/auth.rs | link | 1 | a provider sign-in notice's Learn more ExternalLink: packages/app/src/providers/connect/dialog.tsx:506 (plain <a>, packages/ui/src/styles/base.css:84): link_cursor(Cursor::Default) follows it
 features/connect/src/welcome.rs | link | 1 | the usage link, with a pointer (see its Pointer above)
 features/settings/src/rows.rs | link | 1 | a.settings-link: packages/app/src/settings/settings.css:777 pointer
-features/settings/src/pages/about.rs | link | 2 | .settings-about-content a: packages/app/src/settings/settings.css:395 pointer
 features/settings/src/pages/about/notices.rs | link | 1 | a versioned notice's name, with the arrow (see its Default above)
 features/settings/src/pages/appearance.rs | link | 1 | a.settings-link (the themes docs): packages/app/src/settings/settings.css:777 pointer
 features/settings/src/pages/console_link.rs | link | 1 | .settings-extension-link (shared skills_link): packages/desktop/src/renderer/styles.css:47-49 pointer

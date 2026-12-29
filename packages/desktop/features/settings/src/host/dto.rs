@@ -8,15 +8,8 @@ use opencode_ui::keymap::Section as KeymapSection;
 use rune::{Chord, Keybind};
 
 use super::build_version;
-use crate::pages;
 
-/// One connected or available provider row in Settings › Providers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ProviderRow {
-    pub id: String,
-    pub name: String,
-    pub integration: Option<String>,
-}
+pub use opencode_kit::integration::ProviderInfo as ProviderRow;
 
 /// One host command entry listed in Settings › Shortcuts.
 #[derive(Clone, Debug)]
@@ -122,18 +115,14 @@ impl ServerEntry {
     }
 }
 
-/// Version and contributor count shown on Settings › About.
+/// 「关于」页显示的版本。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AboutInfo {
     pub version: String,
-    pub other_contributors: u32,
 }
 
 impl Default for AboutInfo {
     fn default() -> Self {
-        Self {
-            version: build_version().to_owned(),
-            other_contributors: pages::about::FALLBACK_OTHERS,
-        }
+        Self { version: build_version().to_owned() }
     }
 }

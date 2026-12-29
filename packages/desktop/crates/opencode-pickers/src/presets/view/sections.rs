@@ -103,7 +103,7 @@ fn list_section_inner(
                         row()
                             .key("heading")
                             .sticky_top(0.0)
-                            .fill(p.layer1)
+                            .fill(p.popup_fill(p.layer1))
                             .w_full()
                             .h(h)
                             .px(8.0)

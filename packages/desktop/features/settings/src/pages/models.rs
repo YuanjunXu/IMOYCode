@@ -1,6 +1,4 @@
-//! Settings › Models (`settings/models/models.tsx`): every model the server lists, by provider,
-//! each with a switch that shows or hides it in the model list, a search over them, and each
-//! provider folding shut.
+//! Settings › Models: search by provider, type or model and manage chat picker visibility.
 
 mod cache;
 #[cfg(target_arch = "wasm32")]
@@ -40,12 +38,11 @@ pub enum Reveal {
 
 /// A signed-in OpenCode connection's providers, found by integration id. Provider names are
 /// Console's display values: shown as sent, never read to decide anything.
-pub(super) struct ConsoleGroup {
+pub(super) struct ConsoleGroup<'a> {
     /// The active Console connection's label.
     pub workspace: String,
-    pub root_id: String,
-    pub ids: HashSet<String>,
-    pub providers: Vec<ProviderRow>,
+    pub root_id: &'static str,
+    pub providers: Vec<&'a ProviderRow>,
 }
 
 /// Lightweight Console group view for Models (avoids cloning `ProviderRow`s or a `HashSet`).
@@ -72,19 +69,18 @@ fn console_ids(s: &dyn SettingsHost) -> Option<ConsoleIds> {
     if !providers.iter().any(|p| p.id == "opencode" && p.integration.as_deref() == Some("opencode")) {
         return None;
     }
-    let ids = providers.into_iter().filter(|p| p.integration.as_deref() == Some("opencode")).map(|p| p.id).collect();
+    let ids = providers.iter().filter(|p| p.integration.as_deref() == Some("opencode")).map(|p| p.id.clone()).collect();
     Some(ConsoleIds { workspace, ids })
 }
 
-pub(super) fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup> {
+pub(super) fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup<'_>> {
     let workspace = console_workspace(s)?;
     let providers = s.provider_rows(None);
     if !providers.iter().any(|p| p.id == "opencode" && p.integration.as_deref() == Some("opencode")) {
         return None;
     }
-    let grouped: Vec<ProviderRow> = providers.into_iter().filter(|p| p.integration.as_deref() == Some("opencode")).collect();
-    let ids = grouped.iter().map(|p| p.id.clone()).collect();
-    Some(ConsoleGroup { workspace, root_id: "opencode".to_owned(), ids, providers: grouped })
+    let grouped = providers.iter().filter(|p| p.integration.as_deref() == Some("opencode")).collect();
+    Some(ConsoleGroup { workspace, root_id: "opencode", providers: grouped })
 }
 
 fn is_reveal_armed(reveal: &Reveal) -> bool {
@@ -106,8 +102,10 @@ fn cancel_reveal_wake(reveal: &Reveal, tx: &mut Tx) {
 /// Switches to Settings › Models, clears its filter, expands the path to `provider`, and scrolls
 /// and focuses its section header (`models.tsx:124-198, 269-285`).
 pub(super) fn open_for_provider(s: &mut dyn SettingsHost, provider: &str, tx: &mut Tx) {
+    tx.instant();
+    crate::search::leave(s);
     s.settings_pages_mut().search = rune::TextEdit::new("");
-    super::open_page(s, super::Page::Models, tx);
+    super::show_page(s, super::Page::Models);
     let (was_armed, deadline_ms, origin) = (is_reveal_armed(&s.settings_pages().models_reveal), s.now_ms() + REVEAL_TIMEOUT_MS, server(s));
     s.settings_pages_mut().models_reveal = Reveal::Waiting { provider: provider.to_owned(), server: origin, deadline_ms, expanded: false, armed_clock: Cell::new(None) };
     poll(s, tx);
@@ -149,7 +147,7 @@ fn poll_ready_to_advance(
         }
         // Check provider availability before expiring the deadline so a slow `settings_models`
         // chunk download never discards an already-available provider reveal.
-        if s.models().iter().any(|m| m.provider() == provider.as_str()) {
+        if s.management_models().iter().any(|m| m.provider() == provider.as_str()) {
             if !allow_advance {
                 if armed_clock.take().is_some() {
                     tx.cancel_wake(MODELS_REVEAL_WAKE_KEY);
@@ -172,7 +170,7 @@ fn poll_ready_to_advance(
 }
 
 /// Advances any pending Providers -> Models reveal (delegates reveal advancement through
-/// `split_bridge` on `wasm32` so folds and `scroll_into_view` stay in `settings_models`).
+/// `split_bridge` on `wasm32` so folds and scrolling stay in `settings_models`).
 pub fn poll(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
@@ -200,7 +198,7 @@ fn poll_impl(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
         Reveal::Idle | Reveal::Cancelling => false,
         Reveal::Waiting { provider, server: reveal_server, expanded, .. } => {
             if !expanded {
-                let has_paid = s.models().iter().any(|m| m.provider() == provider && !m.free());
+                let has_paid = s.management_models().iter().any(|m| m.provider() == provider && !m.free());
                 let in_console = has_paid && console_ids_resolved(s).is_some_and(|cg| cg.contains(&provider));
                 if in_console {
                     Folds::expand(s, &[CONSOLE_GROUP_KEY, provider.as_str()]);
@@ -215,8 +213,9 @@ fn poll_impl(s: &mut dyn SettingsHost, tx: &mut Tx) -> bool {
         }
         Reveal::Scroll { provider, .. } => {
             tx.instant();
-            tx.scroll_into_view(format!("settings-models-provider-{provider}"));
-            tx.focus(format!("settings-models-trigger-{provider}"), true);
+            let header = format!("settings-models-trigger-{provider}");
+            tx.focus(header.clone(), true);
+            tx.scroll_center_in_instant("settings", header);
             true
         }
     }
@@ -363,8 +362,7 @@ fn server(s: &dyn SettingsHost) -> Option<String> {
 // `packages/app/src/providers/catalog/order.ts` (`opencode#66736`).
 pub(super) const POPULAR: [&str; 10] = ["opencode-go", "opencode", "google-ai-plan", "openai", "anthropic", "claude-agent", "github-copilot", "google", "openrouter", "vercel"];
 
-/// Groups non-speed models by provider in Desktop's order (popular providers first, then by
-/// provider display name, then by model name), optionally filtered by `query`.
+/// 按提供商、类型和名称排列模型，速度变体随基础模型展示。
 pub(super) fn group_models<'a>(models: &'a [Model], query: &str) -> Vec<(String, Vec<&'a Model>)> {
     if models.is_empty() {
         return Vec::new();
@@ -374,7 +372,7 @@ pub(super) fn group_models<'a>(models: &'a [Model], query: &str) -> Vec<(String,
     let mut out: Vec<(String, Vec<&Model>)> = Vec::new();
     for &idx in order.iter() {
         let m = &models[idx];
-        if query.score(&[m.group.as_ref(), m.name.as_ref(), m.id()]).is_none() {
+        if query.score(&opencode_ui::models::search_fields(m)).is_none() {
             continue;
         }
         match out.last_mut() {

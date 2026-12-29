@@ -211,10 +211,10 @@ fn view_modal_inner(s: &dyn BrowserSurfaceHost, ops: &dyn ops::ModalOps, p: &Pal
                 )
                 .child(
                     el().w(14.0).h(14.0).radius(3.0)
-                        .border(1.0, if checked { p.q.submit } else { p.border })
-                        .fill(if checked { p.q.submit } else { p.bg_base })
+                        .border(1.0, if checked { p.bg_accent } else { p.border })
+                        .fill(if checked { p.bg_accent } else { p.bg_base })
                         .center()
-                        .children(checked.then(|| icon(&ic::CHECK_SMALL, 12.0).color(p.q.submit_text))),
+                        .children(checked.then(|| icon(&ic::CHECK_SMALL, 12.0).color(p.icon_contrast))),
                 )
                 .child(text(t!("rune.browser.prompt.stop")).font(UI_SMALL).color(p.muted).wrap().grow(1.0).shrink().min_w(0.0));
             start = start.child(toggle);
@@ -413,7 +413,7 @@ fn modal_frame<H: BrowserSurfaceHost + 'static>(
         .max_w(480.0) // dialog-size: ok (in-pane browser prompt card matching upstream #63002 prompts.tsx width: min(100%, 480px))
         .padding(16.0)
         .radius(12.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.overlay)
         .on_key(move |s: &mut H, ev: &KeyEvent, tx: &mut Tx| {
             handle_modal_key(s, tab_id, ev, tx, true)

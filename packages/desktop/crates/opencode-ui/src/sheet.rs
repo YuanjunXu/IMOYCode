@@ -72,7 +72,7 @@ pub fn draggable_sheet<S: 'static>(p: &Pal, key: &str, leaving: bool, travel: f3
         .pr(PAD + right)
         .pb(PAD + bleed_bottom)
         .corners([16.0, 16.0, 0.0, 0.0])
-        .fill(p.bg_deep)
+        .fill(p.popup_fill(p.bg_deep))
         .elevate(p.overlay)
         .no_window_drag()
         .offset(0.0, if leaving { travel } else { drag.unwrap_or(0.0) })

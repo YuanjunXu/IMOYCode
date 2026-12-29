@@ -474,7 +474,7 @@ fn dialog_inner(s: &dyn ConnectHost, p: &Pal, win: [f32; 2], hooks: &DialogHooks
             .role("dialog")
             .label_static(t!("dialog.model.select.title"))
             .radius(12.0)
-            .fill(p.bg_base)
+            .fill(p.popup_fill(p.bg_base))
             .clip_soft(0.0)
             .transition(Transition::none())
             .motion(Spring::NONE)

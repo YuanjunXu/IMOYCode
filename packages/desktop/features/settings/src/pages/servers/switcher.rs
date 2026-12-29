@@ -30,11 +30,12 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> Option<El>
         return None;
     }
     let selected = inventory::selected(s);
-    let (ink, chevron) = (p.muted, p.icon_muted);
     let mark = super::status_indicator(p, selected.availability.health().as_ref());
     let name = selected.name.clone();
     let open = s.popup().open_at("settings-server-switcher");
-    let trigger = widgets::button(format!("{} {name}", t!("settings.server.switcher.label")), ButtonVariant::Ghost)
+    let (ink, chevron) = (p.row_ink(open, p.muted), p.row_ink(open, p.icon_muted));
+    let button = widgets::button(format!("{} {name}", t!("settings.server.switcher.label")), ButtonVariant::Ghost);
+    let trigger = widgets::choice_button(p, button, open)
         .size(rune_kit::ButtonSize::Small)
         .expanded(open)
         .label_with(move |font, color| {

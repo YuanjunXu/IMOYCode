@@ -245,7 +245,9 @@ pub(super) fn composer_build_inner(
     match face {
         Some(face) => box_el.children(face),
         None => {
-            let multiline = prompt_multiline(s.composer_edit(), scope, min_editor_h);
+            let edit = s.composer_edit();
+            let box_el = opencode_ui::widgets::field_focus(p, box_el, edit.focused);
+            let multiline = prompt_multiline(edit, scope, min_editor_h);
             if let Some(cell) = multiline_fade {
                 cell.set(multiline);
             }

@@ -519,22 +519,14 @@ fn toggle_control(k: &rune_kit::Kit, radius: f32, base: Color, active: bool, dis
     let c = &k.c;
     let hairline = Shadow { spread: 0.5, color: c.border_strong, inset: true, ..Shadow::default() };
     let mut control = el().key("control").size(16.0, 16.0).absolute(0.0, 2.0).radius(radius).box_shadow(hairline);
-    control = if active {
-        control.fill(c.bg_accent).gradient(k.light_on(0.2, c.bg_accent), k.light(0.0))
-    } else {
-        control.fill(base)
-    };
+    control = control.fill(if active { c.bg_accent } else { base });
     if !disabled {
         control = control.hover(if active { over(k.on(c.contrast_hover, c.bg_accent), c.bg_accent) } else { over(c.hover, base) });
     }
     control
 }
 
-/// A `checkbox-v2` (`checkbox-compact.css`, Desktop's `Checkbox appearance="compact"`): the 16 pt
-/// box 2 down in its 16 × 20 stack, radius 4, on `bg-base` (`layer-1` on that surface) with a
-/// 0.5 hairline, ticked the accent with its 20% white sheen and the 1 pt check; the 13/440 label on
-/// a 20 line, 8 after it, and the 11/440 description 6 under it. Disabled, the row is half opacity.
-/// With a dash it is filled as a ticked one is (`:where([data-checked], [data-indeterminate])`).
+/// 选中和部分选中共用主色底，勾号与短横线使用对比色。
 fn checkbox_box(k: &rune_kit::Kit, mark: Mark, disabled: bool, layer: bool) -> El {
     let c = &k.c;
     let base = if layer { c.layer_01 } else { c.bg_base };
@@ -572,9 +564,6 @@ fn over(top: Color, bottom: Color) -> Color {
 
 /// A `radio-v2` item (`radio.css`): the 16 pt control in its 16 × 20 stack, the 13/440 label on
 /// a 20 line and the 12/440 description under it, 8 apart; the description in `tone` when given.
-/// A control that is not selected is flat on `bg-base`; only the selected one has the top light
-/// (`packages/ui/src/forms/radio/radio.css:92`, `:125`). The dot has the depth gradient over its
-/// grey, a ring in the contrast icon colour and the small elements' drop (`radio.css:140-160`).
 fn radio_widget(k: &rune_kit::Kit, label: &str, description: &str, checked: bool, disabled: bool, tone: Option<Color>, label_lh: f32) -> El {
     let c = &k.c;
     let mut control = toggle_control(k, 8.0, c.bg_base, checked, disabled);

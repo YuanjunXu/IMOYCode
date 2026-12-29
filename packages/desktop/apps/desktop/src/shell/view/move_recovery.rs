@@ -527,7 +527,7 @@ fn view_impl(s: &App, p: &Pal, cx: &rune::Cx<App>) -> Vec<El> {
         .role("dialog")
         .label_static(t!("plugin.details.move.recovery.title"))
         .radius(6.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .clip_soft(0.0)
         .transition(Transition::none())
         .motion(Spring::NONE)

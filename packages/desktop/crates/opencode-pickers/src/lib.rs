@@ -418,7 +418,7 @@ impl Pickers {
             provider_integrations: integrations,
         }));
         cat.cache.active_providers = 0;
-        if empty || cat.models.is_empty() {
+        if empty || cat.models.for_management().is_empty() {
             return;
         }
         // The provider list may land after the models do.

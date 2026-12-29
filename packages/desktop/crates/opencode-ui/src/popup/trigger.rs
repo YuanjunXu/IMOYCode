@@ -5,7 +5,7 @@
 //! this machine keeps only whether a mouse press opened the menu, to pick the row under a release
 //! away from the trigger.
 
-use rune::{Color, Drag, El, Phase, PointerButton, Tx, el, icon};
+use rune::{Drag, El, Phase, PointerButton, Tx, el, icon};
 use rune_theme_opencode::icons as ic;
 
 use crate::focus::FocusExt;
@@ -73,10 +73,10 @@ pub fn dots_menu_button_face(p: &Pal, anchor: &str, label: impl Into<String>, si
         .center()
         .radius(if size > 24.0 { 6.0 } else { 4.0 })
         .focus_default(p)
-        .fill(if open { p.pressed } else { Color::TRANSPARENT })
-        .hover(if open { p.pressed } else { p.hover })
+        .fill(p.row_fill(open))
+        .hover(p.row_hover(open))
         .press(p.pressed)
-        .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.icon_muted))
+        .child(icon(&ic::OUTLINE_DOTS, 16.0).color(p.row_ink(open, p.icon_muted)))
 }
 
 /// Square `⋯` ("More options") popup menu trigger (`size × size`), anchored at its own key.

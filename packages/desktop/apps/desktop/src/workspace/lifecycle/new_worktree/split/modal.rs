@@ -225,7 +225,7 @@ pub(super) fn render_branch_picker(s: &App, p: &Pal) -> Option<[El; 2]> {
         .focus_return(BRANCH_TRIGGER)
         .w(243.0)
         .radius(8.0)
-        .fill(p.layer1)
+        .fill(p.popup_fill(p.layer1))
         .elevate(p.floating)
         .clip_soft(0.0)
         .transition(Transition::none())

@@ -97,7 +97,7 @@ function frame(props, children) {
         w: "full",
         h: 368,
         radius: 6,
-        fill: "surface-1",
+        fill: "surface-popup",
         pad: 24,
         gap: 8,
         center: true,
@@ -235,7 +235,7 @@ function render(v, ctrl) {
         // a light quiet zone, so the code keeps black on white in every theme (`page.tsx`).
         const qr = Qr.Encode(JSON.stringify({ code: d.code, urls: [d.address] }));
         body.push(
-            frame({ fill: "bg-base", role: "img", label: I18n.T("qr") }, [
+            frame({ fill: "bg-popup", role: "img", label: I18n.T("qr") }, [
                 ui.box({ w: 320, h: 320, fill: ui.hex("#ffffff") }, [
                     ui.icon(qr.icon, { size: 320, color: ui.hex("#000000") }),
                 ]),

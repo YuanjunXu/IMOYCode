@@ -14,7 +14,7 @@ impl ParsedModels {
             return;
         }
         let mut hits: Vec<(usize, Box<str>)> = Vec::new();
-        for (idx, m) in self.models.iter().enumerate() {
+        for (idx, m) in self.models[..self.chat_len].iter().enumerate() {
             let Some(sp) = self.speeds.get(m.key.as_ref()) else { continue };
             let provider = m.provider();
             if self

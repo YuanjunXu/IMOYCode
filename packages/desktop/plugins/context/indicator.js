@@ -140,7 +140,7 @@ indicator.menu = function (env, view, props) {
             w: 200,
             pad: 2,
             radius: 6,
-            fill: "surface-1",
+            fill: "surface-popup",
             shadow: "floating",
         },
         rows

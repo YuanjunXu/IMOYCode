@@ -448,7 +448,7 @@ fn fallback_layer<S: PickerHost>(p: &Pal, state: LoadState, retrying: bool) -> V
         .shrink()
         .min_h(0.0)
         .radius(12.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .transition(Transition::none())
         .motion(Spring::NONE)
         .escape_band(EscapeBand::MODAL)

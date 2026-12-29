@@ -17,7 +17,7 @@ use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::{self, Item, Menu, MenuButton as _, PopupHost};
 use opencode_ui::virtual_key::with_prefixed_key;
-use rune::{Align, Color, El, TextStyle, Tx, col, icon, row, text};
+use rune::{Align, El, TextStyle, Tx, col, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 use super::{header_with, page_with, revealable, section};
@@ -492,15 +492,16 @@ fn role_model_row_inner(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal, spe
 
     let anchor = spec.target.clone();
     let menu_open = ops.menu_open(&anchor);
+    let secondary = if menu_open { p.muted } else { p.faint };
     let mut trigger_label = row().center_y().gap(4.0).shrink().min_w(0.0);
     if let Some(m) = selected {
         trigger_label = trigger_label
-            .child(text(m.group.to_string()).font(CTRL).color(p.faint).truncate())
-            .child(text("/").font(CTRL).color(p.faint));
+            .child(text(m.group.to_string()).font(CTRL).color(secondary).truncate())
+            .child(text("/").font(CTRL).color(secondary));
     }
-    trigger_label = trigger_label.child(text(label_text.clone()).font(CTRL).color(p.text).truncate());
+    trigger_label = trigger_label.child(text(label_text.clone()).font(CTRL).color(p.row_ink(menu_open, p.text)).truncate());
     if let (Some(_), Some(variant)) = (selected, parsed.as_ref().and_then(|r| r.variant.as_deref())) {
-        trigger_label = trigger_label.child(text(capitalize(variant)).font(CTRL).color(p.faint).ml(4.0));
+        trigger_label = trigger_label.child(text(capitalize(variant)).font(CTRL).color(secondary).ml(4.0));
     }
 
     let trigger_args = RoleTriggerArgs {
@@ -524,13 +525,13 @@ fn role_model_row_inner(s: &dyn SettingsHost, ops: &dyn RoleRowOps, p: &Pal, spe
                 .min_w(0.0)
                 .radius(6.0)
                 .focus_default(p)
-                .fill(if menu_open { p.pressed } else { Color::TRANSPARENT })
-                .hover(if menu_open { p.pressed } else { p.layer2 })
+                .fill(p.row_fill(menu_open))
+                .hover(p.row_hover(menu_open))
                 .press(p.pressed),
             trigger_args,
         )
         .child(trigger_label)
-        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted));
+        .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.row_ink(menu_open, p.icon_muted)));
 
     let agent_id_reset = spec.agent_id.clone();
     let reset = (!current.is_empty()).then(|| {

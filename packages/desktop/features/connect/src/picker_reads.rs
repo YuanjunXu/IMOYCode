@@ -13,7 +13,7 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::time::Duration;
 
-use opencode_kit::integration::location_query;
+use opencode_kit::integration::with_location_query;
 use opencode_kit::path::{same as same_path, trim as trim_path};
 use rune::machine::{Attempt, Effects, Seq};
 use rune::time::Instant;
@@ -72,14 +72,14 @@ impl PickerList {
     fn idx(self) -> usize { self as usize }
 
     fn path(self, dir: Option<&str>) -> String {
-        let ep = match self {
-            Self::Providers => "provider",
-            Self::Config => "config",
-            Self::Models => "model",
-            Self::Agents => "agent",
-            Self::Integrations => "integration",
+        let path = match self {
+            Self::Providers => "/api/provider",
+            Self::Config => "/api/config",
+            Self::Models => "/api/model?types=chat&types=image&types=video&types=decision&types=realtime&types=embedding&types=transcription&types=speech",
+            Self::Agents => "/api/agent",
+            Self::Integrations => "/api/integration",
         };
-        format!("/api/{ep}{}", location_query(dir))
+        with_location_query(path, dir)
     }
 }
 

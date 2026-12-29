@@ -156,7 +156,7 @@ fn frame_shell(p: &Pal, width: f32, list_h: f32, search: El, row_els: Vec<El>, w
         .w(width)
         .padding(PAD)
         .radius(10.0)
-        .fill(composer_fill(p))
+        .fill(p.popup_fill(composer_fill(p)))
         .clip_soft(0.0)
         .transition(Transition::none())
         .preserve_focus_on_press(true)

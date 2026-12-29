@@ -2,6 +2,6 @@
 id = "details"
 name = "Session details"
 version = "0.2.0"
-contract = "1.0"
+contract = "1.24"
 description = "The session header's details popover: the server's MCP servers with their switches, its plugins and its skills, and the session's automations"
 entry = "init.js"

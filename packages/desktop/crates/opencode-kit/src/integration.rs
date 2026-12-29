@@ -9,6 +9,45 @@ use serde_json::{Value, json};
 
 use crate::client::{Server, encode_component};
 
+/// 服务端已启用的提供商。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProviderInfo {
+    pub id: String,
+    pub name: String,
+    pub integration: Option<String>,
+    pub config: Option<Box<ProviderConfig>>,
+}
+
+/// 只保留可展示的配置，不缓存凭据、请求头或请求体。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ProviderConfig {
+    pub package: Option<Box<str>>,
+    pub endpoint: ProviderEndpoint,
+    pub auth: Option<ProviderAuth>,
+    pub transport: Option<&'static str>,
+    pub timeout: Option<ProviderTimeout>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ProviderEndpoint {
+    #[default]
+    Default,
+    Hidden,
+    Url(Box<str>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderAuth {
+    ApiKey,
+    Token,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProviderTimeout {
+    Disabled,
+    Milliseconds(u64),
+}
+
 /// One integration as the server lists it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Integration {

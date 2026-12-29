@@ -6,6 +6,8 @@
 
 #![forbid(unsafe_code)]
 
+mod details;
+
 #[cfg(target_arch = "wasm32")]
 use std::any::Any;
 #[cfg(target_arch = "wasm32")]
@@ -27,7 +29,7 @@ use rune_theme_opencode::icons as ic;
 
 #[cfg(target_arch = "wasm32")]
 use super::split_bridge;
-use super::{Accounts, Effect, Event, Removal};
+use super::{Accounts, Effect, Event, Panel, PanelEffect, PanelEvent, Removal};
 use crate::PROVIDER_REMOVAL_OVERLAY_ID;
 use crate::host::{ProviderRow, SettingsHost};
 use crate::jobs::{SettingsJob, SettingsRequest};
@@ -38,9 +40,9 @@ use crate::pages::{BODY, NAME, NAME_REGULAR, catalog, header_with, page, section
 const DIALOG_TITLE: TextStyle = TextStyle::new(15.0, 530.0).lh(20.0).tracking(-0.13);
 
 #[cfg(not(target_arch = "wasm32"))]
-fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup> { crate::pages::models::console_group(s) }
+fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup<'_>> { crate::pages::models::console_group(s) }
 #[cfg(target_arch = "wasm32")]
-fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup> { split_bridge::console_group(s) }
+fn console_group(s: &dyn SettingsHost) -> Option<ConsoleGroup<'_>> { split_bridge::console_group(s) }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn open_for_provider(s: &mut dyn SettingsHost, provider: &str, tx: &mut Tx) { crate::pages::models::open_for_provider(s, provider, tx); }
@@ -150,7 +152,7 @@ fn confirmation_card(p: &Pal, title: String, description: String, cancel_btn: El
     let inner = col().w_full().clip_rounded(12.0)
         .child(col().padding(16.0).gap(4.0).child(text(title.clone()).font(DIALOG_TITLE).color(p.text).wrap()).child(text(description).key("provider-removal-desc").font(BODY).color(p.muted).wrap()))
         .child(row().padding(16.0).gap(8.0).child(spacer()).child(cancel_btn).child(confirm_btn));
-    widgets::overlay(p, col()).key("provider-removal").role("alertdialog").label(title).described_by("provider-removal-desc").radius(12.0).fill(p.layer1).child(inner)
+    widgets::overlay(p, col()).key("provider-removal").role("alertdialog").label(title).described_by("provider-removal-desc").radius(12.0).fill(p.popup_fill(p.layer1)).child(inner)
 }
 
 #[inline(never)]
@@ -205,7 +207,7 @@ fn collect_provider_lists<'a>(
     managed: Option<&ConsoleGroup>,
 ) -> (Vec<&'a ProviderRow>, Vec<(String, String)>) {
     let console_connected = integrations.iter().find(|i| i.id == "opencode").is_some_and(|i| !i.connections.is_empty());
-    let paid = |id: &str| s.models().iter().any(|m| m.provider() == id && !m.free());
+    let paid = |id: &str| s.management_models().iter().any(|m| m.provider() == id && !m.free());
     let mut connected: Vec<&ProviderRow> = provider_rows.iter()
         .filter(|pi| pi.id != "opencode" || managed.is_some() || console_connected || paid(&pi.id))
         .collect();
@@ -213,7 +215,7 @@ fn collect_provider_lists<'a>(
         connected[..=pos].rotate_right(1);
     }
     let displayed: Vec<&ProviderRow> = match managed {
-        Some(cg) => connected.iter().copied().filter(|pi| pi.id == cg.root_id || pi.id == "opencode-go" || !cg.ids.contains(&pi.id)).collect(),
+        Some(cg) => connected.iter().copied().filter(|pi| pi.id == cg.root_id || pi.id == "opencode-go" || pi.integration.as_deref() != Some(cg.root_id)).collect(),
         None => connected.clone(),
     };
     let ids: Vec<&str> = connected.iter().map(|pi| pi.id.as_str()).collect();
@@ -278,8 +280,8 @@ struct OptionsMenuArgs {
 trait ProvidersOps {
     fn wire_view_all(&self, el: El) -> El;
     fn switcher(&self, p: &Pal) -> Option<El>;
-    fn wire_console_toggle(&self, el: El) -> El;
-    fn wire_console_item(&self, el: El, pid: String) -> El;
+    fn wire_panel(&self, el: El, target: PanelEvent) -> El;
+    fn wire_models(&self, el: El, pid: String) -> El;
     fn wire_disconnect(&self, btn: Button, id: String, name: String) -> Button;
     fn wire_connect(&self, btn: Button, id: String) -> Button;
     fn go_usage(&self, p: &Pal) -> Option<El>;
@@ -299,10 +301,10 @@ impl<H: SettingsHost + PopupHost + 'static> ProvidersOps for H {
     fn switcher(&self, p: &Pal) -> Option<El> {
         crate::pages::servers::switcher(self, p)
     }
-    fn wire_console_toggle(&self, el: El) -> El {
-        el.on_press(|s: &mut H, tx: &mut Tx| toggle_console_providers(s, tx))
+    fn wire_panel(&self, el: El, target: PanelEvent) -> El {
+        el.on_press(move |s: &mut H, tx: &mut Tx| toggle_panel(s, &target, tx))
     }
-    fn wire_console_item(&self, el: El, pid: String) -> El {
+    fn wire_models(&self, el: El, pid: String) -> El {
         el.on_press(move |s: &mut H, tx: &mut Tx| open_for_provider(s, &pid, tx))
     }
     fn wire_disconnect(&self, btn: Button, id: String, name: String) -> Button {
@@ -359,8 +361,8 @@ struct WasmProvidersOps<'a, H> {
 impl<H: 'static> ProvidersOps for WasmProvidersOps<'_, H> {
     fn wire_view_all(&self, el: El) -> El { el.on_link(|s: &mut H, _: &str, tx: &mut Tx| split_bridge::with_settings_host_mut(s, |h| open_connect_from_settings(h, None, tx))) }
     fn switcher(&self, p: &Pal) -> Option<El> { split_bridge::servers_switcher(self.host, p) }
-    fn wire_console_toggle(&self, el: El) -> El { el.on_press(|s: &mut H, tx: &mut Tx| split_bridge::with_settings_host_mut(s, |h| toggle_console_providers(h, tx))) }
-    fn wire_console_item(&self, el: El, pid: String) -> El { el.on_press(move |s: &mut H, tx: &mut Tx| split_bridge::with_settings_host_mut(s, |h| open_for_provider(h, &pid, tx))) }
+    fn wire_panel(&self, el: El, target: PanelEvent) -> El { el.on_press(move |s: &mut H, tx: &mut Tx| split_bridge::with_settings_host_mut(s, |h| toggle_panel(h, &target, tx))) }
+    fn wire_models(&self, el: El, pid: String) -> El { el.on_press(move |s: &mut H, tx: &mut Tx| split_bridge::with_settings_host_mut(s, |h| open_for_provider(h, &pid, tx))) }
     fn wire_disconnect(&self, btn: Button, id: String, name: String) -> Button { btn.on_press(move |s: &mut H, tx: &mut Tx| split_bridge::with_settings_host_mut(s, |h| ask_disconnect_provider(h, &id, &name, tx))) }
     fn wire_connect(&self, btn: Button, id: String) -> Button { btn.on_press(move |s: &mut H, tx: &mut Tx| split_bridge::with_settings_host_mut(s, |h| open_connect_from_settings(h, Some(&id), tx))) }
     fn go_usage(&self, p: &Pal) -> Option<El> { split_bridge::go_usage_trigger(self.host, p) }
@@ -414,7 +416,7 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn ProvidersOps, p: &Pal) -> El {
     let integration = |pi: &ProviderRow| integrations.iter().find(|i| i.id == pi.integration.as_deref().unwrap_or(&pi.id)).map(std::sync::Arc::as_ref);
     let provider_rows = s.provider_rows(None);
     let managed = console_group(s);
-    let (displayed, popular) = collect_provider_lists(s, &provider_rows, integrations, managed.as_ref());
+    let (displayed, popular) = collect_provider_lists(s, provider_rows, integrations, managed.as_ref());
     let rows: Vec<El> = displayed.iter().map(|pi| match &managed {
         Some(cg) if cg.root_id == pi.id => console_row(s, ops, p, pi, cg, integration(pi)),
         _ => connected_row(s, ops, p, pi, integration(pi)),
@@ -424,10 +426,13 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn ProvidersOps, p: &Pal) -> El {
     providers_page_frame(p, ops.switcher(p), rows, popular_rows, more)
 }
 
-fn toggle_console_providers(s: &mut dyn SettingsHost, tx: &mut Tx) {
+fn toggle_panel(s: &mut dyn SettingsHost, event: &PanelEvent, tx: &mut Tx) {
     tx.instant();
-    let pages = s.settings_pages_mut();
-    pages.console_expanded = !pages.console_expanded;
+    for effect in s.settings_pages_mut().provider_panel.step(event) {
+        match effect {
+            PanelEffect::RevealDetails => tx.scroll_into_view("settings-provider-config-details"),
+        }
+    }
 }
 
 #[inline(never)]
@@ -442,24 +447,15 @@ fn console_toggle_face(p: &Pal, count: usize, expanded: bool) -> El {
 #[inline(never)]
 fn console_item_face(p: &Pal, prov: &ProviderRow) -> El {
     with_prefixed_key("settings-provider-console-item-", &prov.id, |k| row().key(k)).role("button").label(prov.name.clone())
-        .w_full().min_h(24.0).px(10.0).gap(2.0).center_y().radius(4.0).cursor(Cursor::Pointer).focus_default(p).hover(p.hover).hover_group_focus()
-        .child(text(prov.name.clone()).font(NAME_REGULAR).color(p.text).truncate())
+        .grow(1.0).shrink().min_w(0.0).min_h(24.0).px(10.0).gap(2.0).center_y().radius(4.0).cursor(Cursor::Pointer).focus_default(p).hover(p.hover).hover_group_focus()
+        .child(text(prov.name.clone()).font(NAME_REGULAR).color(p.text).shrink().min_w(0.0).truncate())
         .child(opencode_ui::style::turn_icon(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon), -std::f32::consts::FRAC_PI_2).mirror_in_rtl().group_opacity(0.0, 1.0))
 }
 
 #[inline(never)]
-fn console_row_frame(p: &Pal, pi_id: &str, workspace: &str, toggle: Option<El>, trailing: El, items: Option<Vec<El>>) -> El {
-    let summary = row().gap(4.0).shrink().min_w(0.0).wrap().center_y()
-        .child(row().gap(8.0).shrink().min_w(0.0).center_y().child(text(t!("provider.connect.opencode.name")).font(NAME).color(p.text).truncate()).child(badge(p, workspace)))
-        .children(toggle);
-    let lead = row().grow(1.0).shrink().min_w(0.0).gap(8.0).center_y()
-        .child(widgets::provider_mark("opencode", if p.dark { Color::WHITE } else { Color::BLACK }))
-        .child(summary);
-    let mut header = row().key("settings-provider-console-header").w_full().min_h(48.0).py(10.0).gap(16.0).center_y().child(lead).child(trailing);
-    if crate::rows_wrap() {
-        header = header.wrap();
-    }
-    let mut block = with_prefixed_key("settings-provider-", pi_id, |k| col().key(k)).w_full().child(header);
+fn console_row_frame(p: &Pal, pi_id: &str, lead: El, trailing: El, details: Option<El>, items: Option<Vec<El>>) -> El {
+    let header = details::header(lead, None, Some(trailing)).key("settings-provider-console-header");
+    let mut block = with_prefixed_key("settings-provider-", pi_id, |k| col().key(k)).w_full().child(header).children(details);
     if let Some(items) = items {
         let list = col().key("settings-provider-console-list").w_full().gap(2.0).pb(10.0)
             .child(el().w_full().h(0.5).mb(6.0).fill(p.border)).children(items);
@@ -475,9 +471,13 @@ fn console_row_frame(p: &Pal, pi_id: &str, workspace: &str, toggle: Option<El>, 
 fn console_row(
     s: &dyn SettingsHost, ops: &dyn ProvidersOps, p: &Pal, pi: &ProviderRow, cg: &ConsoleGroup, integration: Option<&Integration>,
 ) -> El {
-    let expanded = s.settings_pages().console_expanded;
+    let panel = &s.settings_pages().provider_panel;
+    let expanded = panel.console_open();
+    let open = matches!(panel, Panel::Provider(id) if id == &pi.id);
     let display = t!("provider.connect.opencode.name");
-    let toggle = (cg.providers.len() > 1).then(|| ops.wire_console_toggle(console_toggle_face(p, cg.providers.len(), expanded)));
+    let toggle = (cg.providers.len() > 1).then(|| ops.wire_panel(console_toggle_face(p, cg.providers.len(), expanded), PanelEvent::ToggleConsole));
+    let lead = row().shrink().min_w(0.0).gap(4.0).wrap().center_y()
+        .child(details::trigger(ops, p, pi, display, &cg.workspace, open)).children(toggle);
     let accounts = integration.map(Integration::accounts).unwrap_or_default();
     let id = pi.integration.clone().unwrap_or_else(|| pi.id.clone());
     let trailing = if !accounts.is_empty() {
@@ -486,9 +486,9 @@ fn console_row(
         ops.wire_disconnect(button(t!("common.disconnect"), ButtonVariant::GhostMuted), id, display.to_owned()).build(&kit(p))
     };
     let items = expanded.then(|| {
-        cg.providers.iter().map(|prov| ops.wire_console_item(console_item_face(p, prov), prov.id.clone())).collect()
+        cg.providers.iter().map(|prov| details::console_item(s, ops, p, prov, integration)).collect()
     });
-    console_row_frame(p, &pi.id, &cg.workspace, toggle, trailing, items)
+    console_row_frame(p, &pi.id, lead, trailing, open.then(|| details::body(s, ops, p, pi, integration)), items)
 }
 
 #[inline(never)]
@@ -530,20 +530,13 @@ fn sign_in_button(ops: &dyn ProvidersOps, p: &Pal, id: &str, status: &Connection
 }
 
 #[inline(never)]
-fn connected_row_frame(p: &Pal, pi: &ProviderRow, integration: Option<&Integration>, go_usage: Option<El>, trailing: Option<El>, env_hint: bool) -> El {
-    let lead = row().grow(1.0).shrink().min_w(0.0).gap(8.0).center_y()
-        .child(widgets::provider_mark(&pi.id, if p.dark { Color::WHITE } else { Color::BLACK }))
-        .child(
-            row().gap(8.0).shrink().min_w(0.0).center_y()
-                .child(text(pi.name.clone()).font(NAME).color(p.text).truncate().help_when_truncated(pi.name.clone()).help_above())
-                .child(badge(p, source(integration))),
-        );
-    let trailing = trailing.or_else(|| env_hint.then(|| {
+fn connected_row_frame(p: &Pal, pi: &ProviderRow, lead: El, go_usage: Option<El>, trailing: Option<El>, env_hint: bool, details: Option<El>) -> El {
+    let trailing = trailing.or_else(|| (env_hint && !crate::rows_wrap()).then(|| {
         text(t!("settings.providers.connected.environmentDescription"))
             .key("settings-provider-env-hint").font(NAME_REGULAR).color(p.muted).pr(12.0).group_opacity(0.0, 1.0)
     }));
-    with_prefixed_key("settings-provider-", &pi.id, |k| row().key(k)).w_full().min_h(48.0).py(10.0).gap(16.0).center_y()
-        .hover_group_focus().child(lead).children(go_usage).children(trailing)
+    let header = details::header(lead, go_usage, trailing);
+    with_prefixed_key("settings-provider-", &pi.id, |k| col().key(k)).w_full().child(header).children(details)
 }
 
 #[inline(never)]
@@ -563,7 +556,9 @@ fn connected_row(s: &dyn SettingsHost, ops: &dyn ProvidersOps, p: &Pal, pi: &Pro
         None
     };
     let go_usage = (pi.id == "opencode-go").then(|| ops.go_usage(p)).flatten();
-    connected_row_frame(p, pi, integration, go_usage, trailing, env_connected)
+    let open = matches!(&s.settings_pages().provider_panel, Panel::Provider(id) if id == &pi.id);
+    let lead = details::trigger(ops, p, pi, &pi.name, source(integration), open);
+    connected_row_frame(p, pi, lead, go_usage, trailing, env_connected, open.then(|| details::body(s, ops, p, pi, integration)))
 }
 
 #[inline(never)]
@@ -633,7 +628,7 @@ fn sorted_account_list(integration: Option<&Integration>) -> Vec<(String, String
 
 #[inline(never)]
 fn accounts_trigger_face(p: &Pal, key: &str, label: String, open: bool) -> El {
-    button(label.clone(), ButtonVariant::GhostMuted)
+    widgets::choice_button(p, button(label.clone(), ButtonVariant::GhostMuted), open)
         .label_with(move |font, ink| row().gap(6.0).center_y().child(text(label.clone()).font(font).color(ink).truncate()).child(icon(&ic::CHEVRON_DOWN, 16.0).color(ink)))
         .expanded(open)
         .build(&kit(p))

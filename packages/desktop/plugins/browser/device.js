@@ -319,7 +319,7 @@ module.exports = function (ctx, i18n, popover, refresh) {
                 w: Math.min(224, Math.max(160, numOr(data.paneW, 400) - 16)),
                 pad: 4,
                 radius: 10,
-                fill: "bg-base",
+                fill: "bg-popup",
                 shadow: "floating",
             }, items);
         },
@@ -347,7 +347,7 @@ module.exports = function (ctx, i18n, popover, refresh) {
                 scrollY: true,
                 pad: 4,
                 radius: 10,
-                fill: "bg-base",
+                fill: "bg-popup",
                 shadow: "floating",
             }, items);
         },
@@ -383,7 +383,7 @@ module.exports = function (ctx, i18n, popover, refresh) {
                 w: 162,
                 pad: 4,
                 radius: 9,
-                fill: "surface-1",
+                fill: "surface-popup",
                 shadow: "floating",
             }, items);
         },

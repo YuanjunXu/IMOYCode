@@ -461,7 +461,7 @@ fn overlay_card<H: 'static>(
         .bar(opencode_ui::scroller::Bar::MenuScroll)
         .build::<H>(p, col().w_full().max_h(max_h), shell);
     col()
-        .key(key).paint_contained_self().w(width).radius(radius).fill(p.layer1)
+        .key(key).paint_contained_self().w(width).radius(radius).fill(p.popup_fill(p.layer1))
         .elevate(elevation).clip_soft(0.0).transition(Transition::none()).motion(Spring::NONE)
         .preserve_focus_on_press(true).on_background_press(|_: &mut H| {}).child(body)
 }

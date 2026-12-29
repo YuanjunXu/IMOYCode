@@ -470,7 +470,6 @@ fn fallback_view<H: SettingsHost + 'static>(p: &Pal, state: LoadState) -> El {
         .w_full()
         .padding(pad)
         .radius(8.0)
-        .fill(p.layer1)
         .box_shadow(Pal::ring_in(p.border))
         .child(content);
     page(

@@ -748,7 +748,7 @@ pub(super) fn render_slot_overlay<T>(
         .placeholder(|| skeleton(p)).failed(|err| failed(p, err, kind, on_retry)).ready(|_| skeleton(p))
         .finish().w_full();
     let frame = col()
-        .elevate(p.raised).key(frame_key).radius(10.0).fill(opencode_ui::style::composer_fill(p))
+        .elevate(p.raised).key(frame_key).radius(10.0).fill(p.popup_fill(opencode_ui::style::composer_fill(p)))
         .role("listbox").label(title).above("composer", 8.0)
         .w(if width > 0.0 { width } else { 280.0 }).clip_soft(0.0).transition(Transition::none())
         .preserve_focus_on_press(true).on_press(|_: &mut App| {}).child(body);

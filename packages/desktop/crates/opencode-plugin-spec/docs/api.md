@@ -1,4 +1,4 @@
-# OpenCode plugin API reference (contract 1.23)
+# OpenCode plugin API reference (contract 1.24)
 
 > Generated from crates/opencode-plugin-spec/contract.json by `cargo run -p opencode-plugin-spec -- --write`. Do not edit. For a walkthrough, read [Writing a plugin](writing-a-plugin.md).
 
@@ -6,7 +6,7 @@ Contents: [Versioning](#versioning) · [Modules and globals](#modules-and-global
 
 ## Versioning
 
-Contract versions are `MAJOR.MINOR`. This is contract `1.23`.
+Contract versions are `MAJOR.MINOR`. This is contract `1.24`.
 
 - A plugin names the contract it targets in plugin.toml: `contract = "1.0"`.
 - Minor versions (1.1, 1.2, …) only add: new optional properties on `ui.*` nodes and specs, new semantic tokens (each with a 1.0 fallback token), new services, methods, signals, contribution kinds and enum values. A plugin that targets 1.0 runs unchanged on every 1.x host.
@@ -904,10 +904,12 @@ A `Color` is one of these tokens, or `ui.hex("#RRGGBB")`. The host resolves toke
 | `bg-base` | background | The window's base background. |
 | `bg-weak` | background | A background one step quieter than `bg-base`, such as a sidebar. |
 | `bg-strong` | background | A background one step stronger than `bg-base`, such as a title bar. |
+| `bg-popup` | background | The base background of a dialog or suggestion list. Falls back to `bg-base` on older hosts. Since 1.24. |
 | `surface-1` | surface | The first raised layer: cards and grouped lists. |
 | `surface-2` | surface | The second raised layer: controls on a card. |
 | `surface-3` | surface | The third raised layer: a control's track, such as an off switch. |
 | `surface-4` | surface | The fourth raised layer: the strongest fill a control uses. |
+| `surface-popup` | surface | The raised background of a menu, popover or flyout. Falls back to `surface-1` on older hosts. Since 1.24. |
 | `surface-hover` | surface | The fill of a row or button under the pointer. |
 | `surface-press` | surface | The fill of a row or button while it is pressed. |
 | `surface-selected` | surface | The fill of a selected row or tab. |

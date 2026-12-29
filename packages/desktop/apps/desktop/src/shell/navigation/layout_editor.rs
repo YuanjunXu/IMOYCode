@@ -327,7 +327,7 @@ pub(crate) fn view_impl(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .w_full()
         .h_full()
         .radius(12.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .border(0.5, p.border_muted)
         .modal_tx(true, close)
         .child(header)

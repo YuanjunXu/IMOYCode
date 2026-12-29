@@ -13,6 +13,49 @@ use rune::{Cx, El, TextEdit, Tx};
 
 use crate::host::SettingsHost;
 
+/// 同时只展开一份配置，工作区内的提供商保留上层列表。
+#[derive(Default, PartialEq, Eq)]
+pub enum Panel {
+    #[default]
+    Closed,
+    Provider(String),
+    Console,
+    ConsoleProvider(String),
+}
+
+pub(crate) enum PanelEvent {
+    Reset,
+    ToggleProvider(String),
+    ToggleConsole,
+    ToggleConsoleProvider(String),
+}
+
+pub(crate) enum PanelEffect {
+    RevealDetails,
+}
+
+impl Panel {
+    fn console_open(&self) -> bool {
+        matches!(self, Self::Console | Self::ConsoleProvider(_))
+    }
+
+    pub(crate) fn step(&mut self, event: &PanelEvent) -> Effects<PanelEffect> {
+        *self = match (&*self, event) {
+            (_, PanelEvent::Reset) => Self::Closed,
+            (Self::Provider(id), PanelEvent::ToggleProvider(next)) if id == next => Self::Closed,
+            (_, PanelEvent::ToggleProvider(id)) => Self::Provider(id.clone()),
+            (_, PanelEvent::ToggleConsole) if self.console_open() => Self::Closed,
+            (_, PanelEvent::ToggleConsole) => Self::Console,
+            (Self::ConsoleProvider(id), PanelEvent::ToggleConsoleProvider(next)) if id == next => Self::Console,
+            (_, PanelEvent::ToggleConsoleProvider(id)) => Self::ConsoleProvider(id.clone()),
+        };
+        match self {
+            Self::Provider(_) | Self::ConsoleProvider(_) => Effects::one(PanelEffect::RevealDetails),
+            _ => Effects::none(),
+        }
+    }
+}
+
 /// The Connected rows' account rename/removal state. At most one row's rename field or removal
 /// confirmation is open.
 #[derive(Default)]

@@ -444,7 +444,7 @@ extensions.renderAddDialog = function (env, view) {
             w: "full",
             radius: 8,
             clip: true,
-            fill: "surface-1",
+            fill: "surface-popup",
             border: "border-weak",
             borderWidth: 0.5,
         }, [
@@ -507,7 +507,7 @@ extensions.renderAddDialog = function (env, view) {
         });
     }
 
-    return ui.col({ key: "ext-add-dialog", w: "full", fill: "bg-base" }, [
+    return ui.col({ key: "ext-add-dialog", w: "full", fill: "bg-popup" }, [
         ui.dialogHeader({
             key: "ext-add-header",
             title: i18n.T("settings.extensions.add.title"),
@@ -574,7 +574,7 @@ extensions.renderProfileMenu = function (choices, selectedKey, label, view, onSe
         pad: 4,
         gap: 2,
         radius: 6,
-        fill: "surface-1",
+        fill: "surface-popup",
         shadow: "floating",
     }, rows);
 };
@@ -681,7 +681,7 @@ extensions.renderToolbarMenu = function (items, i18n, view, onSelect, onManage) 
         pad: 4,
         gap: 2,
         radius: 6,
-        fill: "surface-1",
+        fill: "surface-popup",
         shadow: "floating",
     }, rows);
 };

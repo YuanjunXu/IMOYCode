@@ -1,7 +1,7 @@
 //! Cached pre-ranked, pre-sorted non-speed model order for Settings › Models (and Roles).
 //!
 //! Keeps a single-slot thread-local index slice keyed on `(ptr, len, stamp, locale)` — where
-//! `stamp` hashes every model's `(is_speed, provider, group, name)` in slice order — so pointer
+//! `stamp` hashes every model's `(is_speed, provider, group, kind, name)` in slice order — so pointer
 //! reuse (ABA), in-place mutations, and locale collation changes never serve stale ordering, while
 //! search keystrokes and 60–120 Hz drag-paint sweeps skip per-model `to_lowercase()` allocations
 //! and `O(N log N)` `rune::text::compare_names` sorting. Cleared on thread rest.
@@ -52,7 +52,7 @@ fn content_stamp(models: &[Model]) -> u64 {
     let mut h = DefaultHasher::new();
     models.len().hash(&mut h);
     for m in models {
-        (m.is_speed(), m.provider(), m.group.as_str(), &*m.name).hash(&mut h);
+        (m.is_speed(), m.provider(), m.group.as_str(), m.kind, &*m.name).hash(&mut h);
     }
     h.finish()
 }
@@ -86,6 +86,8 @@ pub(super) fn sorted_non_speed_order(models: &[Model]) -> Rc<[usize]> {
         .collect();
     ranked.sort_by(|(ra, ia), (rb, ib)| {
         ra.cmp(rb)
+            .then_with(|| models[*ia].provider().cmp(models[*ib].provider()))
+            .then_with(|| models[*ia].kind.cmp(&models[*ib].kind))
             .then_with(|| rune::text::compare_names(&models[*ia].name, &models[*ib].name))
     });
     let order: Rc<[usize]> = ranked.into_iter().map(|(_, idx)| idx).collect();

@@ -718,7 +718,7 @@ fn hint_card(p: &Pal, header: El, rows: El) -> El {
         .gap(8.0)
         // `rounded-xl` is 10px in Desktop's theme (measured on the card: border-radius 10px).
         .radius(10.0)
-        .fill(p.bg_base)
+        .fill(p.popup_fill(p.bg_base))
         .elevate(p.floating)
         .child(header)
         .child(rows);
