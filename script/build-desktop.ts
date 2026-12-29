@@ -1,7 +1,7 @@
 import { copyFile, cp, mkdir, rm, writeFile } from "node:fs/promises"
 import { createHash } from "node:crypto"
 import { createReadStream } from "node:fs"
-import { join, resolve } from "node:path"
+import { dirname, join, resolve } from "node:path"
 import product from "../package.json"
 
 const root = resolve(import.meta.dir, "..")
@@ -9,19 +9,15 @@ const desktop = join(root, "packages/desktop")
 const platform = process.platform === "win32" ? "windows" : process.platform
 const suffix = process.platform === "win32" ? ".exe" : ""
 const cli = join(root, "packages/cli/dist", `cli-${platform}-${process.arch}`, "bin/imoy" + suffix)
-const build = Bun.spawn(["cargo", "build", "--locked", "-p", "opencode-desktop"], {
-  cwd: desktop,
-  env: {
-    ...process.env,
-    IMOY_RUNE_WINDOW_TITLE: process.env.IMOY_RUNE_WINDOW_TITLE ?? "IMOY",
-    IMOY_RUNE_SERVICE_FILE: "service-local.json",
-    IMOY_RUNE_EMBED_PLUGINS: "1",
-    IMOY_RUNE_VERSION: product.version,
-  },
-  stdout: "inherit",
-  stderr: "inherit",
-})
-if ((await build.exited) !== 0) process.exit(1)
+const installer = process.argv.includes("--installer")
+if (installer && (process.platform !== "win32" || process.arch !== "x64")) {
+  throw new Error("请在 Windows x64 上制作安装包")
+}
+
+async function run(cmd: string[], env = process.env) {
+  const build = Bun.spawn(cmd, { cwd: desktop, env, stdout: "inherit", stderr: "inherit" })
+  if ((await build.exited) !== 0) process.exit(1)
+}
 
 const target = resolve(desktop, process.env.CARGO_TARGET_DIR ?? "target", "debug")
 const out = join(root, "dist", "IMOY")
@@ -35,14 +31,31 @@ if (process.platform === "win32" && process.env.IMOY_BUNDLE_BROWSER_ENGINE !== "
   const engineTarget = join(root, ".cache/cef")
   const options = ["-Arch", arch, "-TargetDir", engineTarget, "-Out", engineRoot, "-StageOnly"]
   console.log(`Building bundled browser engine (${arch})`)
-  const engineBuild = Bun.spawn(["pwsh", "-NoProfile", "-File", engineScript, ...options], {
-    cwd: desktop,
-    stdout: "inherit",
-    stderr: "inherit",
-  })
-  if ((await engineBuild.exited) !== 0) process.exit(1)
+  await run(["pwsh", "-NoProfile", "-File", engineScript, ...options])
   engineBundle = join(engineRoot, `stage-${arch}`, engineName)
 }
+
+const env = {
+  ...process.env,
+  IMOY_RUNE_WINDOW_TITLE: process.env.IMOY_RUNE_WINDOW_TITLE ?? "IMOY",
+  IMOY_RUNE_SERVICE_FILE: "service-local.json",
+  IMOY_RUNE_VERSION: product.version,
+}
+if (installer) {
+  const script = join(desktop, "apps/installer/scripts/package.ps1")
+  const options = ["-Arch", "x64", "-Profile", "release-thin", "-NoPgo", "-SetupOnly", "-Out", join(root, "dist")]
+  if (engineBundle) options.push("-BrowserEngineStage", dirname(engineBundle))
+  await run(["pwsh", "-NoProfile", "-File", script, ...options], {
+    ...env,
+    IMOY_RUNE_BUILD_CHANNEL: "local",
+    IMOY_RUNE_PACKAGED: "1",
+    IMOY_RUNE_BUNDLE_CLI: "1",
+    IMOY_RUNE_CLI_BIN: cli,
+  })
+  process.exit(0)
+}
+
+await run(["cargo", "build", "--locked", "-p", "opencode-desktop"], { ...env, IMOY_RUNE_EMBED_PLUGINS: "1" })
 
 async function digest(path: string) {
   const hash = createHash("sha256")

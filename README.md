@@ -20,6 +20,7 @@ IMOY 基于本机 OpenCode 仓库的 `v2.6.7` 开发。产品版本为 `0.1.0`�
 | --- | --- |
 | 从源码启动桌面，使用本仓库 CLI | `.\bun.ps1 run dev:desktop` |
 | 构建本机 CLI 和桌面调试包 | `.\bun.ps1 run build:desktop` |
+| 制作 Windows x64 桌面安装包 | `.\bun.ps1 run package:win64` |
 | 构建 VS Code 扩展 | `.\bun.ps1 run build:vscode` |
 | 打包可安装的 VSIX | `.\bun.ps1 run package:vscode` |
 | 运行已构建的桌面程序 | `.\dist\IMOY\IMOY.exe` |
@@ -33,7 +34,19 @@ IMOY 基于本机 OpenCode 仓库的 `v2.6.7` 开发。产品版本为 `0.1.0`�
 | 检查 SDK 和源码 CLI 的会话读写 | `.\bun.ps1 run engine:smoke` |
 | 对随包 CLI 做同一检查 | `.\bun.ps1 run engine:smoke dist/IMOY/imoy-cli.exe` |
 
-请保留 `dist/IMOY/` 内的桌面程序、CLI、版本文件和许可文件。当前构建面向 Windows 本地开发，未制作签名安装包，未打包 Web UI、CEF 浏览器和 Office 预览组件。实际对话需要在 IMOY 内配置模型服务。联调脚本在临时目录中创建会话，无需模型密钥。
+使用调试包时请保留 `dist/IMOY/` 内的桌面程序、CLI、版本文件和许可文件。实际对话需要在 IMOY 内配置模型服务。联调脚本在临时目录中创建会话，无需模型密钥。
+
+### Windows x64 安装与卸载
+
+可在 [dist 目录](dist/) 下载 Windows x64 安装包。安装包由 Git LFS 管理，克隆仓库后可运行 `git lfs pull --include="dist/IMOY-*-windows-x64-setup.exe"` 获取完整文件。
+
+在 Windows x64 上运行 `.\bun.ps1 run package:win64`，生成 `dist/IMOY-<版本>-windows-x64-setup.exe`。安装包使用本项目的 CLI，默认包含 CEF 浏览器引擎。此命令不签名，也不单独发布 CLI 或 Web 端。
+
+安装程序仅为当前用户安装。点击「更改目录」可选择空文件夹。选中已有其他文件的父目录时，安装程序会在其中使用 `IMOY` 子目录，安装前会显示最终路径。
+
+在 Windows「设置 → 应用 → 已安装的应用」中卸载 IMOY，默认保留数据。检测到独立 CLI、Web 端、其他桌面版本或独立服务时，卸载窗口会提示并隐藏清除选项。否则可勾选「同时清除数据目录」，删除默认目录中由 IMOY 管理的会话、配置、缓存及当前桌面版本的数据，保留项目文件和外部自定义目录。
+
+卸载程序会检查系统安装记录、命令搜索路径、常用安装目录和本地服务。独立 CLI 和本地 Web 服务启动时也会在 `~/.imoy/state/clients/` 记录入口路径。入口移除后，记录不再阻止清理。桌面端随附的 CLI 不计为独立安装。放在其他位置、未登记且从未运行过的便携版可能无法识别，仍需共享数据时请保留默认选项。
 
 ## 开发边界
 

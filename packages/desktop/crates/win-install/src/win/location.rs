@@ -40,15 +40,13 @@ impl InstallLocation {
         let default = default_root(p);
         let pspec = p.to_spec();
         let Some(spec) = electron::ChannelSpec::for_id(p.id()) else {
-            let registered = updated
-                .then(|| installed_root(p))
-                .flatten()
+            let registered = installed_root(p)
                 .filter(|root| root.is_absolute() && root.join(EXE).is_file());
             let target = if updated {
                 dir.or(registered.as_deref())
                     .or_else(|| default.as_deref().filter(|root| root.join(EXE).is_file()))
             } else {
-                dir.or(default.as_deref())
+                dir.or(registered.as_deref()).or(default.as_deref())
             };
             let Some(target) = target else {
                 return if updated {
@@ -57,11 +55,11 @@ impl InstallLocation {
                     Err("no folder to install in".into())
                 };
             };
-            let resolved = ru::checked_path_for(&pspec, target)?;
+            let resolved = ru::InstallLocation::resolve(&pspec, Some(target))?;
             let mode = InstallMode::SideBySide;
-            validate_location(p, &pspec, &resolved, &mode)?;
+            validate_location(p, &pspec, resolved.root(), &mode)?;
             return Ok(Some(Self {
-                root: resolved,
+                root: resolved.root().to_owned(),
                 mode,
             }));
         };
@@ -115,16 +113,18 @@ impl InstallLocation {
 
     pub fn revalidate(&self, p: &Product) -> Result<(), String> {
         let pspec = p.to_spec();
-        let root = ru::checked_path_for(&pspec, &self.root)?;
+        let root = match self.mode {
+            InstallMode::SideBySide => ru::InstallLocation::resolve(&pspec, Some(&self.root))?.root().to_owned(),
+            _ => ru::checked_path_for(&pspec, &self.root)?,
+        };
+        if !same_path(&root, &self.root) {
+            return Err("安装路径已发生变化，请重新选择。".into());
+        }
         validate_location(p, &pspec, &root, &self.mode)
     }
 
     pub fn root(&self) -> &Path {
         &self.root
-    }
-
-    pub fn atomic_receipt(&self) -> bool {
-        !matches!(self.mode, InstallMode::SideBySide)
     }
 
     fn old_exe(&self) -> Option<PathBuf> {
@@ -201,6 +201,9 @@ fn validate_location(
         ));
     }
     match mode {
+        InstallMode::SideBySide if root.join(EXE).is_file() && !ru::has_receipt(pspec, root) => {
+            Err("此目录已有其他程序，请选择空文件夹。".into())
+        }
         InstallMode::SideBySide => Ok(()),
         InstallMode::Official { spec }
         | InstallMode::ReplaceElectron { spec, .. }

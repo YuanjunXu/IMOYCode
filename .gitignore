@@ -24,6 +24,9 @@ node_modules/
 .turbo/
 .typecheck-profiles/
 dist/
+!/dist/
+/dist/*
+!/dist/IMOY-*-windows-x64-setup.exe
 dist-node/
 ts-dist/
 target/

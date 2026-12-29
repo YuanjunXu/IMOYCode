@@ -138,7 +138,11 @@ pub fn run() -> i32 {
             }
         };
     }
-    let location = match InstallLocation::resolve(&p, args.dir.as_deref(), args.updated) {
+    let location = InstallLocation::resolve(&p, args.dir.as_deref(), args.updated);
+    if !args.silent {
+        return crate::pages::run(&p, location, &args);
+    }
+    let location = match location {
         Ok(Some(location)) => location,
         Ok(None) => {
             args.log("update skipped: no installed copy remains");
@@ -150,9 +154,6 @@ pub fn run() -> i32 {
         }
     };
     let root = location.root();
-    if !args.silent {
-        return crate::pages::run(&p, &location, &args);
-    }
     match install(&p, &location, args.desktop_shortcut, args.updated, &|line| args.log(line)) {
         Ok(()) if args.launch => launch(root, &args),
         Ok(()) if args.updated => 0,
@@ -217,9 +218,8 @@ pub fn install(p: &Product, location: &InstallLocation, desktop_shortcut: bool, 
         }
         return Err(format!("{} is still running. Close it and try again.", p.name()));
     }
-    let replaces_electron = location.atomic_receipt();
     let (preloaded, unpacked_app) = match prepared {
-        Prepared::Preloaded(stage) => (swap(root, Source::Preloaded(stage), replaces_electron, log)?, None),
+        Prepared::Preloaded(stage) => (swap(p, location, Source::Preloaded(stage), log)?, None),
         Prepared::Unpacked(app) => (false, Some(app)),
         Prepared::Fallback => (false, None),
     };
@@ -228,7 +228,7 @@ pub fn install(p: &Product, location: &InstallLocation, desktop_shortcut: bool, 
     } else {
         let result = unpacked_app
             .unwrap_or_else(|| unpack(&staging))
-            .and_then(|app| swap(root, Source::Unpacked(&app), replaces_electron, log));
+            .and_then(|app| swap(p, location, Source::Unpacked(&app), log));
         win_install::remove_dir(&staging);
         result?;
     }
@@ -237,10 +237,6 @@ pub fn install(p: &Product, location: &InstallLocation, desktop_shortcut: bool, 
     }
     // Conservatively sweep superseded updater stages beside `root` now that `p.version()` is installed.
     sweep_superseded_updater_bundles(root, p.version());
-    // Other channels retain their best-effort receipt; the updater repairs it from registration.
-    if !replaces_electron && let Err(e) = win_install::write_receipt(root) {
-        log(&e);
-    }
     let unpacked = started.elapsed();
     let changed = std::thread::scope(|scope| {
         let writing = (!preloaded).then(|| scope.spawn(|| flush(root)));
@@ -354,7 +350,8 @@ enum Source<'a> {
 
 /// Put the bundle in place on the same volume. `false` means a cache donor couldn't move;
 /// the old install has been restored and it is safe to retry from the embedded archive.
-fn swap(root: &Path, mut source: Source<'_>, replaces_electron: bool, log: &dyn Fn(&str)) -> Result<bool, String> {
+fn swap(p: &Product, location: &InstallLocation, mut source: Source<'_>, log: &dyn Fn(&str)) -> Result<bool, String> {
+    let root = location.root();
     // Keep the installed version available during the final inspection. Only the two renames
     // need the install path to change; the source files stay pinned until the second rename.
     if let Source::Preloaded(stage) = &source && let Err(e) = stage.check_pins() {
@@ -365,6 +362,7 @@ fn swap(root: &Path, mut source: Source<'_>, replaces_electron: bool, log: &dyn 
     // the entire swap, receipt check, and rollback critical section.
     let _install_lock = win_install::acquire_install_lock(root, true)
         .map_err(|e| format!("couldn't lock {} for installation: {e}", root.display()))?;
+    location.revalidate(p)?;
     // Use the exact canonical `.{folder}.old-<pid>` path expected by `rune-update`'s startup
     // crash recovery (`repair_interrupted`) and sweep logic.
     let old = beside(root, &format!("old-{}", std::process::id()));
@@ -419,9 +417,8 @@ fn swap(root: &Path, mut source: Source<'_>, replaces_electron: bool, log: &dyn 
         }
         Err(e) => return Err(format!("couldn't move the installed version aside: {e}")),
     };
-    // Keep Electron's files (including its registered uninstaller) until the new install
-    // has a receipt. A failed receipt can then be retried from the same NSIS invocation.
-    if replaces_electron && let Err(e) = win_install::write_receipt(root) {
+    // 卸载和覆盖安装需要用安装记录核对目录归属。
+    if let Err(e) = win_install::write_receipt(root) {
         if in_place {
             let discard = beside(root, &format!("revert-{}", std::process::id()));
             let created_discard_here = matches!(

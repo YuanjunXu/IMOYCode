@@ -522,6 +522,8 @@ pub fn run_native() {
     {
         rune::handoff::shed_pca_compat_layers();
         rune::handoff::leave_install_folder();
+        // Rune 的更新入口也接受 --uninstall，先交给 IMOY 处理共享数据。
+        install::run_if_asked();
     }
     // Before anything else starts: an update helper exits here before runtime/feature init.
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
@@ -563,8 +565,6 @@ pub fn run_native() {
     launch::trace::begin();
     telemetry::launched();
     init_features();
-    #[cfg(windows)]
-    install::run_if_asked();
     launch::print_version_if_asked();
     #[cfg(target_os = "macos")]
     rune::handoff::stage_warm_macos_if_asked(Some(&format!(

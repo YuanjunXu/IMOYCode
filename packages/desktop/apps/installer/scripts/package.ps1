@@ -1,14 +1,14 @@
 # Builds IMOY (Rune)'s Windows artifacts into -Out:
 #
-#   IMOY-Rune-<version>-windows-<arch>.tar.zst    the install folder (opencode-desktop.exe, opencode-desktop.dll,
+#   IMOY-<version>-windows-<arch>.tar.zst    the install folder (IMOY.exe, IMOY.dll,
 #                                                     i18n/ non-English locales, the toasts' icon, the licences), the updater's windows-<arch>-zst target
-#   IMOY-Rune-<version>-windows-<arch>.zip        legacy DEFLATE zip of the same folder (windows-<arch> target)
-#   IMOY-Rune-<version>-windows-<arch>-setup.exe  the setup, with the .tar.zst payload embedded
+#   IMOY-<version>-windows-<arch>.zip        legacy DEFLATE zip of the same folder (windows-<arch> target)
+#   IMOY-<version>-windows-<arch>-setup.exe  the setup, with the .tar.zst payload embedded
 #
-#   pwsh apps/installer/scripts/package.ps1 -Out <folder> [-Profile release|dev] [-Arch x64|arm64]
+#   pwsh apps/installer/scripts/package.ps1 -Out <folder> [-Profile release|release-thin|dev] [-Arch x64|arm64]
 #        [-Cargo <command>] [-Payload <archive>] [-NoPgo] [-StaleProfileOk]
 #        [-PgoTrain dll|one-file] [-PgoProfile <path>] [-PgoStamp <path>] [-PgoRawDir <dir>]
-#        [-BrowserEngineStage <dir>] [-StageOnly]
+#        [-BrowserEngineStage <dir>] [-StageOnly | -SetupOnly]
 #
 # -Arch defaults to this machine's. Another arch cross-builds (`--target`), and the app's
 # `--version` check is skipped, because this machine can't run it.
@@ -23,19 +23,21 @@
 #   -PgoProfile <path> / IMOY_RUNE_PGO_PROFILE (and optional -PgoStamp / IMOY_RUNE_PGO_STAMP)
 #       Applies an explicit local candidate `.profdata` without modifying `apps/desktop/pgo/`.
 #   -PgoTrain dll|one-file (or IMOY_RUNE_PGO_TRAIN_LAYOUT=dll with IMOY_RUNE_PGO_GENERATE=1)
-#       `dll`: instruments only `opencode-desktop-library` (`opencode-desktop.dll`) while keeping
-#       `opencode-desktop-thin` (`opencode-desktop.exe`) uninstrumented, matching the shipped layout.
+#       `dll`: instruments only `opencode-desktop-library` (`IMOY.dll`) while keeping
+#       `opencode-desktop-thin` (`IMOY.exe`) uninstrumented, matching the shipped layout.
 #       `one-file`: retains the existing standalone `opencode-desktop.exe` training mode.
 #       Never distribute or install training artifacts.
 #   -StageOnly
 #       Leaves the staged install folder in `<Out>\stage` and skips creating `.zip`, `.tar.zst`,
 #       and `setup.exe` (intended for local training or local A/B runs).
+#   -SetupOnly
+#       Writes only the installer to -Out. The payload stays under the Cargo target directory.
 #
 # Environment, as the macOS build reads it (every artifact of a build gets the same):
 #   IMOY_RUNE_VERSION, IMOY_RUNE_BUILD_CHANNEL   required; `opencode-desktop --version` must report them
 #   IMOY_RUNE_WINDOW_TITLE                           default "IMOY" on stable, "IMOY Dev" on dev/other
 #   IMOY_RUNE_BUNDLE_ID                              default "com.imoy.desktop" on stable, "com.imoy.desktop.dev" on dev, "com.imoy.desktop.local" on other
-#   IMOY_RUNE_URL_SCHEME                             default "opencode" on stable/dev, "imoy-local" on other
+#   IMOY_RUNE_URL_SCHEME                             default "imoy" on stable/dev, "imoy-local" on other
 #
 # -Cargo runs cargo another way, such as a build throttle ("pwsh tools/cargo.ps1 +1.99.1").
 #
@@ -57,6 +59,7 @@ param(
     [string] $PgoStamp = '',
     [string] $PgoRawDir = '',
     [string] $BrowserEngineStage = '',
+    [switch] $SetupOnly,
     [switch] $StageOnly
 )
 $ErrorActionPreference = 'Stop'
@@ -65,6 +68,7 @@ $version = $env:IMOY_RUNE_VERSION
 $channel = $env:IMOY_RUNE_BUILD_CHANNEL
 if (-not $version -or -not $channel) { throw 'Set IMOY_RUNE_VERSION and IMOY_RUNE_BUILD_CHANNEL.' }
 if ($StageOnly -and $Payload) { throw 'Cannot combine -StageOnly with -Payload.' }
+if ($StageOnly -and $SetupOnly) { throw 'Cannot combine -StageOnly with -SetupOnly.' }
 $root = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $target = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }
 $hostArch = if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -eq 'Arm64') { 'arm64' } else { 'x64' }
@@ -80,6 +84,7 @@ $bin = Join-Path $target $profileDir
 $stem = "IMOY-$version-windows-$Arch"
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
+$work = if ($SetupOnly) { Join-Path $target "setup-$Arch" } else { $Out }
 
 function Invoke-Cargo([string[]] $Arguments) {
     $parts = $Cargo -split ' '
@@ -115,8 +120,8 @@ if ($Payload) {
         Write-Warning 'Building an instrumented PGO training artifact: use for training only, never distribute or install.'
     }
 
-    # Externalize non-English locales into i18n/ beside opencode-desktop.exe
-    # (crates/opencode-i18n/build.rs, src/bundle.rs) so opencode-desktop.dll embeds English only
+    # Externalize non-English locales into i18n/ beside IMOY.exe
+    # (crates/opencode-i18n/build.rs, src/bundle.rs) so IMOY.dll embeds English only
     # (~8 MiB removed from .rdata). Local `cargo run` leaves this unset and keeps all locales embedded.
     $prevBundleAssets = $env:IMOY_RUNE_BUNDLE_ASSETS
     $prevBrowserEngine = $env:IMOY_BUNDLE_BROWSER_ENGINE
@@ -130,14 +135,14 @@ if ($Payload) {
             # source (perf/README.md). Only the debug directory of the exe differs from a build without:
             # release.ps1 asks for the line tables, in a way that keeps every symbol's name.
             $symbols = $env:IMOY_RUNE_SYMBOLS -eq '1' -or $env:GITHUB_HEAD_REF -match 'symbols'
-            # The shipped app is two files: a thin opencode-desktop.exe (apps/desktop-thin) that loads the
-            # app from opencode-desktop.dll beside it (apps/desktop-library: the same code, allocator and
+            # The shipped app is two files: a thin IMOY.exe (apps/desktop-thin) that loads the
+            # app from IMOY.dll beside it (apps/desktop-library: the same code, allocator and
             # profile as the one-file exe). Windows Defender checks a new exe before its first process
             # exists at 30-36 ms per MiB of the exe, and does not check a library that way
             # (apps/desktop-thin/src/main.rs has the numbers).
             #
             # For PGO training: `-PgoTrain dll` (or `IMOY_RUNE_PGO_TRAIN_LAYOUT=dll`) instruments
-            # only `opencode-desktop-library` (`opencode-desktop.dll`) while building `opencode-desktop-thin`
+            # only `opencode-desktop-library` (`IMOY.dll`) while building `opencode-desktop-thin`
             # uninstrumented so training exercises the shipped DLL layout. Legacy `pgo-train/` branches
             # and `-PgoTrain one-file` retain the standalone one-file training mode; `one-file` branches
             # (or IMOY_RUNE_ONE_FILE=1) keep the one-file timing build.
@@ -179,15 +184,19 @@ if ($Payload) {
         }
     }
 
-    # The install folder: the app, its external non-English locales, and its toasts' icon, which
-    # the setup registers from there (`win_install::register`).
-    $stage = Join-Path $Out 'stage'
-    Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+    $stage = [IO.Path]::GetFullPath((Join-Path $work 'stage'))
+    if (Test-Path -LiteralPath $stage) {
+        $existing = Get-Item -LiteralPath $stage -Force
+        if ($existing.LinkType -or $existing.Parent.FullName -ne [IO.Path]::GetFullPath($work)) {
+            throw "Unexpected staging directory: $stage"
+        }
+        Remove-Item -LiteralPath $stage -Recurse -Force
+    }
     New-Item -ItemType Directory $stage | Out-Null
-    $exe = Join-Path $stage 'opencode-desktop.exe'
+    $exe = Join-Path $stage 'IMOY.exe'
     if ($thin) {
         Copy-Item (Join-Path $appBin 'opencode-desktop-thin.exe') $exe
-        Copy-Item (Join-Path $appBin 'opencode_desktop_app.dll') (Join-Path $stage 'opencode-desktop.dll')
+        Copy-Item (Join-Path $appBin 'opencode_desktop_app.dll') (Join-Path $stage 'IMOY.dll')
     } else {
         Copy-Item (Join-Path $appBin 'opencode-desktop.exe') $exe
     }
@@ -257,14 +266,15 @@ if ($Payload) {
     }
     $toastIcon = if ($channel -eq 'stable') { 'apps/desktop/assets/icon-prod/art-512.png' } else { 'apps/desktop/assets/icon-dev/art-512.png' }
     Copy-Item (Join-Path $root $toastIcon) (Join-Path $stage 'notification-icon.png')
-    Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE')
+    Copy-Item (Join-Path $root '../../LICENSE') (Join-Path $stage 'LICENSE')
+    Copy-Item (Join-Path $root 'LICENSE') (Join-Path $stage 'LICENSE-desktop')
     Copy-Item (Join-Path $root 'THIRD_PARTY_NOTICES.md') (Join-Path $stage 'THIRD_PARTY_NOTICES.md')
 
     if ($StageOnly) {
         if ($isRelease -and $symbols) {
             Copy-Item (Join-Path $appBin $(if ($thin) { 'opencode_desktop_app.pdb' } else { 'opencode_desktop.pdb' })) $Out
         }
-        $stagedFiles = @(if ($thin) { $exe, (Join-Path $stage 'opencode-desktop.dll') } else { $exe })
+        $stagedFiles = @(if ($thin) { $exe, (Join-Path $stage 'IMOY.dll') } else { $exe })
         foreach ($file in $stagedFiles) {
             $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
             '{0}  {1}  {2:N0} bytes' -f $hash, (Split-Path -Leaf $file), (Get-Item $file).Length
@@ -273,17 +283,19 @@ if ($Payload) {
         return
     }
 
-    $zip = Join-Path $Out "$stem.zip"
-    Remove-Item -Force $zip -ErrorAction SilentlyContinue
-    Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
-    $tarZst = Join-Path $Out "$stem.tar.zst"
-    Remove-Item -Force $tarZst -ErrorAction SilentlyContinue
+    if (-not $SetupOnly) {
+        $zip = Join-Path $Out "$stem.zip"
+        Remove-Item -Force -LiteralPath $zip -ErrorAction SilentlyContinue
+        Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip
+    }
+    $tarZst = Join-Path $work "$stem.tar.zst"
+    Remove-Item -Force -LiteralPath $tarZst -ErrorAction SilentlyContinue
     $entries = @(Get-ChildItem -LiteralPath $stage | Sort-Object Name | ForEach-Object Name)
-    $zstLevel = if ($channel -eq 'stable') { 19 } else { 3 }
+    $zstLevel = if ($channel -eq 'stable' -or $SetupOnly) { 19 } else { 3 }
     & "$env:SystemRoot\System32\tar.exe" --format paxr --zstd --options "zstd:compression-level=$zstLevel,zstd:threads=0" -cf $tarZst -C $stage -- @entries
     if ($LASTEXITCODE -ne 0) { throw "creating $tarZst failed" }
     $embed = $tarZst
-    Remove-Item -Recurse -Force $stage
+    Remove-Item -LiteralPath $stage -Recurse -Force
     # The PDB keeps the name its image looks for beside itself: the library's, which holds the app.
     if ($isRelease -and $symbols) { Copy-Item (Join-Path $appBin $(if ($thin) { 'opencode_desktop_app.pdb' } else { 'opencode_desktop.pdb' })) $Out }
 }
@@ -297,7 +309,7 @@ try {
 $setup = Join-Path $Out "$stem-setup.exe"
 Copy-Item (Join-Path $bin 'opencode-rune-setup.exe') $setup -Force
 
-foreach ($file in @(if (-not $Payload) { $zip, $tarZst }) + $setup) {
+foreach ($file in @(if (-not $Payload -and -not $SetupOnly) { $zip, $tarZst }) + $setup) {
     $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
     '{0}  {1}  {2:N0} bytes' -f $hash, (Split-Path -Leaf $file), (Get-Item $file).Length
 }

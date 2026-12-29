@@ -8,9 +8,9 @@ use rune_update::win_install::ProductSpec;
 use rune_update::win_install::folder_of;
 
 /// The app's executable in the install root.
-pub const EXE: &str = "opencode-desktop.exe";
+pub const EXE: &str = "IMOY.exe";
 /// The app's packaged library beside [`EXE`] (`apps/desktop-thin` + `apps/desktop-library`).
-pub const DLL: &str = "opencode-desktop.dll";
+pub const DLL: &str = "IMOY.dll";
 /// Display publisher name shown in Apps & features and PE `CompanyName`.
 pub const PUBLISHER: &str = "IMOY";
 pub const HOMEPAGE: &str = "https://github.com/YuanjunXu/IMOYCode";
@@ -100,12 +100,7 @@ impl Product {
         let linux_id = set(bundle_id)
             .unwrap_or_else(|| default_linux_id(channel))
             .to_owned();
-        // Electron production and dev install under their app IDs (packages/desktop/resources/windows/installer.nsh).
-        let folder = if id == STABLE_ID || id == DEV_ID {
-            id.clone()
-        } else {
-            folder_of(name)
-        };
+        let folder = folder_of(name);
         Product {
             name: name.to_owned(),
             folder,
@@ -172,6 +167,17 @@ impl Product {
         #[cfg(windows)]
         let protected_data_dirs = {
             let mut dirs = Vec::new();
+            if let Some(home) = rune_update::win_install::folders::profile() {
+                dirs.push(home.join(".imoy"));
+            }
+            if let Some(home) = std::env::var_os("IMOY_TEST_HOME").map(std::path::PathBuf::from).filter(|p| p.is_absolute()) {
+                dirs.push(home.join(".imoy"));
+            }
+            for key in ["IMOY_HOME", "IMOY_DATA_DIR", "IMOY_STATE_DIR", "IMOY_CONFIG_DIR", "IMOY_CACHE_DIR", "IMOY_WEB_DIR"] {
+                if let Some(dir) = std::env::var_os(key).map(std::path::PathBuf::from).filter(|p| p.is_absolute()) {
+                    dirs.push(dir);
+                }
+            }
             if let Some(roaming) = rune_update::win_install::folders::roaming_app_data() {
                 dirs.push(roaming.join(STABLE_ID));
                 dirs.push(roaming.join(DEV_ID));
@@ -204,7 +210,6 @@ impl Product {
             .with_publisher(PUBLISHER)
             .with_homepage(HOMEPAGE)
             .with_accepted_artifacts(vec!["desktop-rune".to_owned(), "desktop".to_owned()])
-            .with_allowed_existing_exes(vec!["IMOY.exe".to_owned(), "IMOY Dev.exe".to_owned()])
             .with_protected_data_dirs(protected_data_dirs);
         if self.id == LOCAL_ID {
             spec = spec.with_shortcut_basename(format!("{} (Local)", self.name));

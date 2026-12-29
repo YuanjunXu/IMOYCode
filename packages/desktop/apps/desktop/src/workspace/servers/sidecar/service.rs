@@ -713,6 +713,22 @@ pub(super) fn ensure(opts: &EnsureOptions<'_>, disposed: &AtomicBool) -> Result<
     }
 }
 
+#[cfg(windows)]
+pub(crate) fn active_service_pid(file: &Path) -> Option<u32> {
+    let pid = read_info(file)?.pid;
+    (pid != 0 && !win_install::process_gone(pid)).then_some(pid)
+}
+
+/// 卸载时仅停止从当前桌面端 CLI 目录启动的服务。
+#[cfg(windows)]
+pub(crate) fn stop_bundled_service(file: &Path, cli: &Path) -> Result<(), String> {
+    let Some(info) = read_info(file) else { return Ok(()) };
+    if win_install::running_under(cli).contains(&info.pid) {
+        terminate(file, &info, DEFAULT_TIMING)?;
+    }
+    Ok(())
+}
+
 /// Service.stop() (packages/client/src/promise/service.ts:98-107).
 pub(super) fn stop(file: &Path, pty: PtyMode, timing: EnsureTiming) -> Result<(), String> {
     let info = read_info(file);

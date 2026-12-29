@@ -15,6 +15,7 @@ pub use product::{
 pub use rune_update::win_install::resources;
 #[cfg(all(target_os = "windows", feature = "runtime"))]
 pub use win::{
+    Client, installed_clients,
     Identity, InstallLocation, InstallLock, LEGACY_READY_GRACE, RECEIPT, ReadyOwner,
     ReadySweepContext, StageReceipt, acquire_install_lock, bundle_version, clear_stage_receipt,
     close_running, default_root, documents,

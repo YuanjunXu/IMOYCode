@@ -8,6 +8,7 @@
 // Usage: bun scripts/web-serve.ts <folder> <port> [<log file>]
 import { appendFileSync, statSync } from "node:fs"
 import { resolve, sep } from "node:path"
+import { rememberClient } from "../../product/clients"
 
 const root = resolve(process.argv[2] ?? "target/web")
 const port = Number(process.argv[3] ?? 8790)
@@ -87,6 +88,7 @@ Bun.serve({
     return response
   },
 })
+rememberClient("web", resolve(root, "index.html"))
 console.log(`http://127.0.0.1:${port}/`)
 
 async function answer(request: Request, url: URL) {

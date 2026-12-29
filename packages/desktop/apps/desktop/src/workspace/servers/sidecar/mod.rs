@@ -19,6 +19,8 @@ mod probe;
 mod process;
 mod pty_handoff;
 mod service;
+#[cfg(windows)]
+pub(crate) use service::{active_service_pid, stop_bundled_service};
 mod shell_env;
 mod staging;
 #[cfg(windows)]

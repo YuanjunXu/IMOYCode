@@ -13,9 +13,11 @@ use windows_registry::CURRENT_USER;
 use crate::product::LEGACY_RUNE_ID;
 use crate::{DEV_ID, DLL, EXE, IMOY_SCHEME, LOCAL_ID, Product, STABLE_ID};
 
+mod clients;
 mod electron;
 mod location;
 
+pub use clients::{Client, installed_clients};
 pub use location::InstallLocation;
 pub use ru::folders::{
     documents, downloads, local_app_data, profile, protected_folders, roaming_app_data,

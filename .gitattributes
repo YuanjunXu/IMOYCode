@@ -14,3 +14,4 @@ engine/packages/core/test/fixtures/pdf/*.pdf binary
 packages/desktop/apps/desktop/assets/fonts/IBMPlexMono-LICENSE.txt -text
 packages/desktop/apps/desktop/pgo/*.profdata binary
 packages/design/fonts/*.woff2 binary
+dist/IMOY-*-windows-x64-setup.exe filter=lfs diff=lfs merge=lfs -text

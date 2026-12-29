@@ -1860,6 +1860,7 @@ version = "0.0.1"
 dependencies = [
  "tar-zst",
  "win-install",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

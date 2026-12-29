@@ -1,31 +1,10 @@
-//! `opencode-desktop --uninstall`: the installed app removes itself, as Apps & features asks
-//! (`win_install` describes the install, `apps/installer` lays it out). The app is its own
-//! uninstaller, as it is its own update helper, so an update never leaves a stale one behind.
-//!
-//! ```text
-//! opencode-desktop.exe --uninstall [--quiet] [--delete-data] [--plan] [--log <file>]
-//! %TEMP%\imoy-uninstall-<pid>.exe --uninstall-cleanup --wait <pid> --root <install>
-//!     [--caches] [--delete-data] [--log <file>]
-//! ```
-//!
-//! Without `--quiet` it asks first, with "Also delete my settings, tabs, drafts and caches" unticked:
-//! like OpenCode Desktop's uninstaller it keeps them unless asked. It closes the copies running
-//! from the install, removes the shortcuts, the uninstall entry, the URL schemes and the
-//! notification identity, then copies itself to the temp folder and starts the copy, which
-//! waits for this process to exit and deletes the install folder, the updater's folders beside
-//! it, and with `--delete-data` the app's caches, logs, settings and browser profile,
-//! then itself. Only the folder the uninstall entry names is ever deleted, never the browser
-//! engine every app with a browser pane shares, and while another build that keeps its settings
-//! in the same folders is installed (another release channel; a pull request's build keeps its
-//! own, `imoy-desktop.pr-<N>`) they stay. `--plan` prints what would go and does nothing.
-//!
-//! What it deletes is checked first: the install folder must hold the app and be none of the
-//! user's own folders; the updater's folders beside it are allow-listed by name; a data folder
-//! must lie in the folder Windows names for it, with no junction or link on the way; and the data
-//! stays while any copy of the app holds it (an unpacked copy runs outside the install folder).
-// The confirmation is a Win32 task dialog; each block says what it relies on.
+//! Windows 桌面卸载。仅在显式选择且没有其他客户端时清理应用数据。
+//! `IMOY.exe --uninstall [--quiet] [--delete-data] [--plan] [--log <file>]`
 #![allow(unsafe_code)]
 
+mod data;
+
+use data::Data;
 use std::fs::OpenOptions;
 use std::io::Write as _;
 use std::os::windows::process::CommandExt;
@@ -53,7 +32,6 @@ pub fn run_if_asked() {
 struct Args {
     quiet: bool,
     plan: bool,
-    caches: bool,
     delete_data: bool,
     wait: u32,
     root: PathBuf,
@@ -68,8 +46,7 @@ impl Args {
             match flag.as_str() {
                 "--quiet" => a.quiet = true,
                 "--plan" => a.plan = true,
-                "--caches" => a.caches = true,
-                "--delete-data" => a.delete_data = true,
+                "--delete-data" | "--purge" => a.delete_data = true,
                 "--wait" => a.wait = it.next().and_then(|p| p.parse().ok()).unwrap_or(0),
                 "--root" => a.root = it.next().map(PathBuf::from).unwrap_or_default(),
                 "--log" => a.log = it.next().map(PathBuf::from),
@@ -91,85 +68,101 @@ impl Args {
 fn uninstall(a: &Args) -> i32 {
     let built = crate::launch::product();
     let Some(root) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf)) else { return 1 };
+    if !a.root.as_os_str().is_empty() && !same(&a.root, &root) {
+        a.log("指定的路径与当前安装目录不符。");
+        return 1;
+    }
     let Some(p) = win_install::registered_product_for_root(&built, &root) else {
         let registered = win_install::installed_root(&built);
         a.log(&format!("{} isn't where {} is installed ({registered:?}); nothing removed", root.display(), built.name()));
         if !a.quiet {
-            dialog::error(&built, &format!("This copy of {} wasn't installed by its setup, so there's nothing to uninstall here.", built.name()));
+            dialog::error(&built, "此副本未通过安装程序安装，无法在这里卸载。");
         }
         return 1;
     };
     // The uninstall entry is the user's to write: what it names must still be an install folder.
-    if let Err(why) = check_root(&root) {
+    if let Err(why) = check_root(&p, &root) {
         a.log(&format!("{} can't be uninstalled from ({why}); nothing removed", root.display()));
         if !a.quiet {
-            dialog::error(&p, &format!("{} can't be uninstalled from {}: {why}.", p.name(), root.display()));
+            dialog::error(&p, &format!("无法从 {} 卸载。{why}", root.display()));
         }
         return 1;
     }
-    // Builds that keep their settings in this build's folders (another release channel; a pull
-    // request's build keeps its own) keep them while another is installed.
-    let ours = crate::dirs::app().map(|d| d.id().to_owned()).unwrap_or_default();
-    let others: Vec<String> = win_install::other_installs(&p).into_iter().filter(|id| folder_of(id) == ours).collect();
+    let data = Data::inspect(&p, &root);
+    if let Err(why) = &data {
+        a.log(&format!("保留数据目录。{why}"));
+    }
     let delete_data = if a.quiet || a.plan {
-        a.delete_data && others.is_empty()
+        a.delete_data && data.is_ok()
     } else {
-        match dialog::confirm(&p, others.is_empty()) {
-            Some(delete_data) => delete_data,
+        match dialog::confirm(&p, data.as_ref()) {
+            Some(checked) => checked && data.is_ok(),
             None => return 2,
         }
     };
-    if !others.is_empty() {
-        a.log(&format!("keeps the settings and caches, which {} also uses", others.join(", ")));
-    }
-    // `--plan`: what the cleanup would delete, one path a line, and nothing done.
     if a.plan {
-        let plan = plan(&root, delete_data, delete_data);
+        let plan = plan(&root);
         for path in plan.delete.iter().chain(&plan.files) {
             println!("delete {}", path.display());
         }
-        for why in &plan.kept {
-            println!("keep {why}");
+        match data {
+            Ok(data) if delete_data => {
+                for dir in data.targets {
+                    println!("delete {}", dir.display());
+                }
+            }
+            Err(why) => println!("keep {why}"),
+            _ => {}
         }
         return 0;
     }
-    let exe = root.join(win_install::EXE);
-    if delete_data && let Err(why) = data_free(&exe) {
-        a.log(&format!("{why}; nothing removed"));
-        if !a.quiet {
-            dialog::error(&p, &format!("{why}. Close it and try again, or uninstall without deleting your settings."));
-        }
-        return 1;
-    }
-    a.log(&format!("uninstalling {} {} from {}{}", p.name(), p.version(), root.display(), if delete_data { ", with its data" } else { "" }));
+    a.log(&format!("uninstalling {} {} from {}", p.name(), p.version(), root.display()));
     if !win_install::close_running(&root, CLOSE_GRACE) {
         a.log("a running copy didn't close; nothing removed");
         if !a.quiet {
-            dialog::error(&p, &format!("Close {} and try again.", p.name()));
+            dialog::error(&p, &format!("请关闭 {} 后重试。", p.name()));
         }
         return 1;
     }
-    let started = rune::time::Instant::now();
-    for line in win_install::unregister(&p, &root) {
-        a.log(&line);
+    if data.is_ok() {
+        let result = data_free(&root.join(win_install::EXE))
+            .and_then(|_| Data::inspect(&p, &root))
+            .and_then(|data| data.stop_service())
+            .and_then(|_| {
+                if delete_data {
+                    Data::inspect(&p, &root)?.remove(|line| a.log(line))?;
+                }
+                Ok(())
+            });
+        if let Err(why) = result {
+            a.log(&why);
+            if delete_data {
+                if !a.quiet {
+                    dialog::error(&p, &format!("{why}\n\n请重试，或取消勾选清除数据目录后卸载。"));
+                }
+                return 1;
+            }
+        }
     }
-    a.log(&format!("unregistered in {} µs", started.elapsed().as_micros()));
-    // The caches and logs are every copy's, an unpacked one's too, which no uninstall entry
-    // names: they go only with the user's data, as OpenCode Desktop's uninstaller keeps its app
-    // data unless asked (`deleteAppDataOnUninstall: false`).
-    match start_cleanup(&root, delete_data, delete_data, a.log.as_deref()) {
+    match start_cleanup(&root, a.log.as_deref()) {
         Ok(pid) => a.log(&format!("cleanup (pid {pid}) removes the files once this process exits")),
         Err(e) => {
             a.log(&format!("couldn't start the cleanup: {e}"));
+            if !a.quiet {
+                dialog::error(&p, &format!("无法启动卸载程序。{e}"));
+            }
             return 1;
         }
+    }
+    for line in win_install::unregister(&p, &root) {
+        a.log(&line);
     }
     0
 }
 
 /// Copies this executable to the temp folder and starts it to delete the install, which a
 /// running program can't do to its own folder.
-fn start_cleanup(root: &Path, caches: bool, delete_data: bool, log: Option<&Path>) -> std::io::Result<u32> {
+fn start_cleanup(root: &Path, log: Option<&Path>) -> std::io::Result<u32> {
     let temp = std::env::temp_dir();
     let copy = temp.join(format!("imoy-uninstall-{}.exe", std::process::id()));
     std::fs::copy(std::env::current_exe()?, &copy)?;
@@ -183,12 +176,6 @@ fn start_cleanup(root: &Path, caches: bool, delete_data: bool, log: Option<&Path
     }
     let mut cmd = Command::new(&copy);
     cmd.arg("--uninstall-cleanup").arg("--wait").arg(std::process::id().to_string()).arg("--root").arg(root);
-    if caches {
-        cmd.arg("--caches");
-    }
-    if delete_data {
-        cmd.arg("--delete-data");
-    }
     if let Some(log) = log {
         cmd.arg("--log").arg(log);
     }
@@ -196,16 +183,28 @@ fn start_cleanup(root: &Path, caches: bool, delete_data: bool, log: Option<&Path
 }
 
 fn cleanup(a: &Args) -> i32 {
-    // Anyone can start this with any `--root`: it must be an install folder of the app.
-    if let Err(why) = check_root(&a.root) {
-        a.log(&format!("{} isn't an install folder ({why}); nothing removed", a.root.display()));
+    let helper = std::env::temp_dir().join(format!("imoy-uninstall-{}.exe", a.wait));
+    if a.wait == 0 || !std::env::current_exe().is_ok_and(|exe| same(&exe, &helper)) {
         return 2;
     }
     wait_for_exit(a.wait);
-    let plan = plan(&a.root, a.caches, a.delete_data);
-    for why in &plan.kept {
-        a.log(&format!("kept the app's data: {why}"));
+    let product = crate::launch::product();
+    if let Err(why) = check_root(&product, &a.root) {
+        a.log(&format!("{} isn't an install folder ({why}); nothing removed", a.root.display()));
+        delete_self();
+        return 2;
     }
+    let Ok(lock) = win_install::acquire_install_lock(&a.root, true) else {
+        a.log("无法锁定安装目录，已取消清理。");
+        delete_self();
+        return 2;
+    };
+    if win_install::installed_by_setup(&a.root) || check_root(&product, &a.root).is_err() {
+        a.log("安装目录仍在使用，已取消清理。");
+        delete_self();
+        return 2;
+    }
+    let plan = plan(&a.root);
     let mut ok = true;
     for dir in &plan.delete {
         if !dir.exists() {
@@ -218,9 +217,33 @@ fn cleanup(a: &Args) -> i32 {
     for file in &plan.files {
         std::fs::remove_file(file).ok();
     }
+    let path = lock.path().to_owned();
+    drop(lock);
+    if ok && !a.root.exists() {
+        remove_unused_lock(&path);
+    }
     a.log(if ok { "uninstalled" } else { "uninstalled; some files stay until they're free" });
     delete_self();
     i32::from(!ok)
+}
+
+/// 独占打开已释放的空锁文件，避免影响并发安装。
+fn remove_unused_lock(path: &Path) {
+    use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        DELETE, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO, FILE_FLAG_OPEN_REPARSE_POINT,
+        FILE_READ_ATTRIBUTES, FileDispositionInfo, SetFileInformationByHandle,
+    };
+    let Ok(file) = OpenOptions::new().access_mode(DELETE | FILE_READ_ATTRIBUTES)
+        .share_mode(0).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT).open(path) else { return };
+    if file.metadata().is_ok_and(|m| m.is_file() && m.len() == 0 && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0) {
+        let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+        // SAFETY: 在同一文件句柄上检查并标记删除。
+        unsafe {
+            SetFileInformationByHandle(file.as_raw_handle(), FileDispositionInfo, (&raw const info).cast(), std::mem::size_of_val(&info) as u32);
+        }
+    }
 }
 
 /// What an uninstall deletes: folders, each removed whole, and single files.
@@ -228,77 +251,25 @@ fn cleanup(a: &Args) -> i32 {
 struct Plan {
     delete: Vec<PathBuf>,
     files: Vec<PathBuf>,
-    /// Why data the flags asked for stays.
-    kept: Vec<String>,
 }
 
-/// The install folder, the updater's folders beside it and this install's browser socket; with
-/// `caches` the app's caches and logs, with `delete_data` its settings and this install's browser
-/// profile, unless a running copy holds them or a folder isn't where Windows says it is.
-fn plan(root: &Path, caches: bool, delete_data: bool) -> Plan {
-    let exe = root.join(win_install::EXE);
+fn plan(root: &Path) -> Plan {
     let mut plan = Plan { delete: std::iter::once(root.to_owned()).chain(updater_folders(root)).collect(), ..Plan::default() };
     if let Some(receipt) = win_install::stage_receipt_path(root).filter(|p| p.exists() && !is_link(p)) {
         plan.files.push(receipt);
     }
-    // The browser engine's folder is shared by every app with a browser pane: only this
-    // install's socket, and with its data its browser profile, are its own.
-    if let Some(engine) = crate::dirs::engine() {
-        plan.files.push(engine.cache().join(browser_pane::installer::socket_name_for(&exe, 0)));
-    }
-    if caches || delete_data {
-        match data_free(&exe).and_then(|()| data_targets(caches, delete_data, &exe)) {
-            Ok(targets) => plan.delete.extend(targets),
-            Err(why) => plan.kept.push(why),
-        }
-    }
     plan
-}
-
-/// 仅清理系统用户目录下的默认桌面数据，保留自定义目录。
-fn data_targets(caches: bool, delete_data: bool, exe: &Path) -> Result<Vec<PathBuf>, String> {
-    let app = crate::dirs::app().ok_or("the app's folders aren't known")?;
-    #[allow(clippy::disallowed_methods)]
-    let base = if crate::dirs::rooted() {
-        std::env::var_os("RUNE_DIRS_ROOT")
-            .map(PathBuf::from)
-            .ok_or("no scratch root")?
-    } else {
-        let home = win_install::profile().ok_or("no user profile")?;
-        let desktop = home.join(".imoy").join("desktop");
-        check_tree(&desktop, &home)?;
-        desktop
-    };
-    let mut targets: Vec<(PathBuf, &Path)> = Vec::new();
-    if caches {
-        targets
-            .extend([app.state(), app.cache(), app.logs()].map(|t| (t.to_owned(), base.as_path())));
-    }
-    if delete_data {
-        targets.extend([app.data(), app.config()].map(|t| (t.to_owned(), base.as_path())));
-        if let Some(engine) = crate::dirs::engine() {
-            targets.push((browser_pane::profile::profile_dir_for(engine.state(), exe),
-                base.as_path()));
-        }
-    }
-    for (target, base) in &targets {
-        check_tree(target, base)?;
-    }
-    let all: Vec<PathBuf> = targets.into_iter().map(|(t, _)| t).collect();
-    let mut outer: Vec<PathBuf> = all.iter().filter(|t| !all.iter().any(|o| !same(o, t) && inside(t, o).is_some())).cloned().collect();
-    outer.dedup_by(|a, b| same(a, b));
-    Ok(outer)
 }
 
 /// `target` lies inside `base`, and nothing between them, `target` included, is a junction or a
 /// link: Windows follows one in the middle of a path, so a delete would land outside.
 fn check_tree(target: &Path, base: &Path) -> Result<(), String> {
-    let rest = inside(target, base).filter(|r| r.components().next().is_some()).ok_or_else(|| format!("{} isn't inside {}", target.display(), base.display()))?;
+    let rest = inside(target, base).filter(|r| r.components().next().is_some()).ok_or_else(|| format!("{} 不在数据目录内。", target.display()))?;
     let mut at = base.to_owned();
     for part in rest.components() {
         at.push(part);
         if is_link(&at) {
-            return Err(format!("{} is a junction or link", at.display()));
+            return Err(format!("{} 是链接，已保留数据目录。", at.display()));
         }
     }
     Ok(())
@@ -325,50 +296,21 @@ fn data_free(exe: &Path) -> Result<(), String> {
     let held = |file: PathBuf| std::fs::File::open(&file).is_ok_and(|f| f.try_lock().is_err());
     let name = crate::launch::product().name().to_owned();
     if crate::dirs::data().is_some_and(|d| held(d.join("imoy.sqlite-boot"))) {
-        return Err(format!("a running copy of {name} uses its settings"));
+        return Err(format!("另一个 {name} 实例正在使用数据目录，请先退出。"));
     }
     if crate::dirs::engine().is_some_and(|e| held(browser_pane::profile::profile_dir_for(e.state(), exe).join("engine.lock"))) {
-        return Err(format!("{name}'s browser is still running"));
+        return Err(format!("{name} 的浏览器仍在运行，请先关闭。"));
     }
     Ok(())
 }
 
-/// The data folder an installed build keeps (`dirs::app`), from its id: a pull request's build,
-/// stable and beta their own, dev (and a local build) `imoy-desktop`; every build
-/// `imoy-desktop` under this run's `RUNE_DIRS_ROOT`.
-fn folder_of(id: &str) -> String {
-    if crate::dirs::rooted() {
-        return "imoy-desktop".to_owned();
+fn check_root(product: &win_install::Product, root: &Path) -> Result<(), String> {
+    let location = win_install::InstallLocation::resolve(product, Some(root), false)?;
+    if !location.is_some_and(|location| same(location.root(), root)) {
+        return Err("安装路径无效".into());
     }
-    if id == win_install::STABLE_ID || id == "com.imoy.rune.stable" {
-        return "imoy-desktop.stable".to_owned();
-    }
-    if id == "com.imoy.rune.beta" {
-        return "imoy-desktop.beta".to_owned();
-    }
-    if let Some(n) = id
-        .strip_prefix("com.imoy.desktop.pr.")
-        .or_else(|| id.strip_prefix("com.imoy.rune.pr."))
-    {
-        return format!("imoy-desktop.pr-{n}");
-    }
-    "imoy-desktop".to_owned()
-}
-
-/// Refuses `root` unless it can be an install folder: absolute and below a drive's top, not one
-/// of the user's own folders (nor holding one), not a junction or link, and holding the app.
-fn check_root(root: &Path) -> Result<(), String> {
-    if !root.is_absolute() || root.file_name().is_none() || root.parent().and_then(Path::parent).is_none() {
-        return Err("a drive or a folder at a drive's top".into());
-    }
-    if win_install::protected_folders().iter().any(|k| inside(k, root).is_some()) {
-        return Err("it is, or holds, one of the user's own folders".into());
-    }
-    if is_link(root) {
-        return Err("it is a junction or link".into());
-    }
-    if !root.join(win_install::EXE).is_file() {
-        return Err(format!("it has no {}", win_install::EXE));
+    if !root.join(win_install::EXE).is_file() || !win_install::has_receipt(root) {
+        return Err("未找到匹配的安装记录".into());
     }
     Ok(())
 }
@@ -392,7 +334,7 @@ fn updater_folders(root: &Path) -> Vec<PathBuf> {
         .into_iter()
         .flatten()
         .flatten()
-        .filter(|e| ours(&e.file_name().to_string_lossy()) && !is_link(&e.path()))
+        .filter(|e| ours(&e.file_name().to_string_lossy()) && !is_link(&e.path()) && e.path().join(win_install::EXE).is_file())
         .map(|e| e.path())
         .collect()
 }
@@ -483,24 +425,23 @@ mod dialog {
         s.encode_utf16().chain(Some(0)).collect()
     }
 
-    /// Asks before uninstalling: Some(whether to delete the user's data), or None to keep it all.
-    /// `own_data`: no other build of the app shares the settings, so they may go too.
-    pub fn confirm(p: &Product, own_data: bool) -> Option<bool> {
-        let title = wide(&format!("Uninstall {}", p.name()));
-        let instruction = wide(&format!("Uninstall {}?", p.name()));
-        let content = wide(&if own_data {
-            "This removes the app and its Start menu and desktop shortcuts. Your IMOY sessions stay on the server.".to_owned()
-        } else {
-            format!("This removes the app and its Start menu and desktop shortcuts. Its settings stay for the other {} installed, and your IMOY sessions stay on the server.", p.name())
-        });
-        let verification = wide("Also delete my settings, tabs, drafts and caches");
-        let label = wide("Uninstall");
+    pub fn confirm(p: &Product, data: Result<&super::Data, &String>) -> Option<bool> {
+        let title = wide(&format!("卸载 {}", p.name()));
+        let instruction = wide(&format!("确定要卸载 {} 吗？", p.name()));
+        let detail = match data {
+            Ok(d) => d.description(),
+            Err(why) => why.clone(),
+        };
+        let content = wide(&format!("将移除桌面应用及其快捷方式。\n\n{detail}"));
+        let verification = wide("同时清除数据目录");
+        let label = wide("卸载");
         let buttons = [TASKDIALOG_BUTTON { nButtonID: UNINSTALL, pszButtonText: label.as_ptr() }];
         // SAFETY: the module handle of this executable, whose icon resource 1 the dialog shows.
         let instance = unsafe { GetModuleHandleW(std::ptr::null()) };
         // SAFETY: a zeroed config is the documented default for every field set below.
         let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };
         config.cbSize = std::mem::size_of::<TASKDIALOGCONFIG>() as u32;
+        config.cxWidth = 246;
         config.hInstance = instance;
         config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
         config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
@@ -512,7 +453,7 @@ mod dialog {
         config.cButtons = buttons.len() as u32;
         config.pButtons = buttons.as_ptr();
         config.nDefaultButton = UNINSTALL;
-        config.pszVerificationText = if own_data { verification.as_ptr() } else { std::ptr::null() };
+        config.pszVerificationText = if data.is_ok() { verification.as_ptr() } else { std::ptr::null() };
         let (mut button, mut checked): (i32, BOOL) = (IDCANCEL, 0);
         // SAFETY: every string and the button array outlive the modal call, which writes the two out-values.
         let hr = unsafe { TaskDialogIndirect(&config, &mut button, std::ptr::null_mut(), &mut checked) };
@@ -520,8 +461,8 @@ mod dialog {
     }
 
     pub fn error(p: &Product, message: &str) {
-        let title = wide(&format!("Uninstall {}", p.name()));
-        let instruction = wide(&format!("Couldn't uninstall {}", p.name()));
+        let title = wide(&format!("卸载 {}", p.name()));
+        let instruction = wide(&format!("无法卸载 {}", p.name()));
         let content = wide(message);
         // SAFETY: as in `confirm`.
         let mut config: TASKDIALOGCONFIG = unsafe { std::mem::zeroed() };

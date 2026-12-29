@@ -11,7 +11,7 @@
 //! another checksum and another security directory paid the price of a seen file (25-48 ms).
 
 /// The thin exe's own version: raise it when `src/main.rs` changes what it does.
-const THIN_VERSION: &str = "1.1.1";
+const THIN_VERSION: &str = "1.1.2";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
