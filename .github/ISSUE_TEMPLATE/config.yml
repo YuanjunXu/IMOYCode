@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 私密报告安全问题
+    url: https://github.com/YuanjunXu/IMOYCode/security/advisories/new
+    about: 涉及数据泄露、权限或更新安全的问题，请直接联系维护者。
+  - name: 贡献指南
+    url: https://github.com/YuanjunXu/IMOYCode/blob/dev/CONTRIBUTING.md
+    about: 查看开发环境、分支选择、检查命令和 PR 流程。

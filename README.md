@@ -2,7 +2,20 @@
 
 艾默，懂你的助手。
 
-IMOY 基于本机 OpenCode 仓库的 `v2.6.7` 开发。产品版本为 `0.1.0`，引擎独立升级。日常开发和构建直接使用本仓库的源码。查看上游变化和更新引擎需要上游 Git 仓库。
+[![CI](https://github.com/YuanjunXu/IMOYCode/actions/workflows/ci.yml/badge.svg?branch=dev)](https://github.com/YuanjunXu/IMOYCode/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+IMOY 提供 Windows 桌面端、命令行和终端界面。你可以在桌面端打开本地项目，配置模型服务，也可以通过 [VS Code 扩展](extensions/vscode/README.md)在编辑器中打开 CLI。
+
+[下载安装](#windows-x64-安装与卸载) · [使用和开发资料](docs/README.md) · [更新记录](CHANGELOG.md) · [报告问题或建议功能](https://github.com/YuanjunXu/IMOYCode/issues/new/choose) · [参与开发](CONTRIBUTING.md) · [私密报告安全问题](SECURITY.md)
+
+## 版本和分支
+
+- **使用 IMOY**：在 [GitHub Releases](https://github.com/YuanjunXu/IMOYCode/releases) 查看正式版。若尚无正式版，可手动安装 [dist/](dist/) 中的本地构建包。此包不参与自动更新。
+- **参与开发**：默认分支 `dev` 用于日常开发，`main` 用于稳定版本。请从 `dev` 创建分支并向 `dev` 提交 PR。详见[贡献指南](CONTRIBUTING.md)和[开发计划](ROADMAP.md)。
+- **引擎与许可**：IMOY 基于 [OpenCode](https://github.com/anomalyco/opencode) `v2.6.7` 开发，产品版本为 `0.1.0`，引擎独立升级。IMOY 代码采用 [MIT 许可](LICENSE)，保留[上游许可与版权声明](engine/LICENSE)。第三方资源遵循各自的许可。
+
+日常开发和构建直接使用本仓库的源码。查看上游变化和更新引擎需要上游 Git 仓库。
 
 ## Windows 开发
 
@@ -38,7 +51,7 @@ IMOY 基于本机 OpenCode 仓库的 `v2.6.7` 开发。产品版本为 `0.1.0`�
 
 ### Windows x64 安装与卸载
 
-可在 [dist 目录](dist/) 下载 Windows x64 安装包。安装包由 Git LFS 管理，克隆仓库后可运行 `git lfs pull --include="dist/IMOY-*-windows-x64-setup.exe"` 获取完整文件。
+[dist 目录](dist/) 中的 Windows x64 本地安装包由 Git LFS 管理，克隆仓库后可运行 `git lfs pull --include="dist/IMOY-*-windows-x64-setup.exe"` 获取完整文件。
 
 在 Windows x64 上运行 `.\bun.ps1 run package:win64`，生成 `dist/IMOY-<版本>-windows-x64-setup.exe`。安装包使用本项目的 CLI，默认包含 CEF 浏览器引擎。此命令不签名，也不单独发布 CLI 或 Web 端。
 
