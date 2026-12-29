@@ -15,7 +15,7 @@ use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
-use super::{FAVORITES, FREE, Item, Kind, ModelAction, PickerHost, RECENT};
+use super::{FAVORITES, FREE, Item, Kind, ModelAction, PickerHost, ProviderGroup, RECENT};
 
 /// A row's name (`settings-row-title`): 13 / 16 at 440.
 const ROW: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0);
@@ -56,7 +56,6 @@ fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
         .elevate(p.raised)
         .child(field);
     let search = opencode_ui::widgets::search_field(p, &pk.search, search);
-    let searching = !s.pickers().search.text.trim().is_empty();
     let selected = s.picker_current(Kind::Model);
     let items: Vec<Item> = s.picker_items().into_iter().filter(|i| i.group != FAVORITES && i.group != RECENT).collect();
     let mut groups = col().key("picker-drawer-groups").w_full().gap(12.0).pt(4.0).pb(16.0);
@@ -64,7 +63,7 @@ fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
     while at < items.len() {
         let group = items[at].group.clone();
         let end = items[at..].iter().position(|i| i.group != group).map_or(items.len(), |n| at + n);
-        groups = groups.child(provider(s, p, &items[at..end], &selected, searching));
+        groups = groups.child(provider(s, p, &items[at..end], &selected));
         at = end;
     }
     if items.is_empty() {
@@ -111,7 +110,7 @@ mod provider_ops {
         fn wire_toggle(&self, header: El, fold: String) -> El {
             header.on_press(move |s: &mut S, tx: &mut Tx| {
                 tx.instant();
-                super::toggle_collapsed(s.pickers_mut(), &fold);
+                s.pickers_mut().toggle_provider(&fold);
             })
         }
         fn wire_pick(&self, opt: El, pick: String) -> El {
@@ -121,18 +120,11 @@ mod provider_ops {
 }
 
 #[inline(never)]
-fn toggle_collapsed(pk: &mut super::Pickers, fold: &str) {
-    if !pk.collapsed_providers.remove(fold) {
-        pk.collapsed_providers.insert(fold.to_owned());
-        pk.hover = super::hover::Hover::fresh();
-    }
-}
-
-#[inline(never)]
-fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], selected: &str, searching: bool) -> El {
+fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], selected: &str) -> El {
     let first = &items[0];
     let fold = first.group.clone();
-    let open = searching || !s.pickers().collapsed_providers.contains(&fold);
+    let group = s.pickers().provider_group(&fold);
+    let open = group != ProviderGroup::Collapsed;
     let mark_id = if first.group == FREE { "opencode" } else { first.group.as_str() };
     let name = if first.group == FREE {
         opencode_i18n::t!("provider.connect.opencode.freeName").to_owned()
@@ -141,13 +133,8 @@ fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], se
     } else {
         first.heading.clone()
     };
-    let chevron = opencode_ui::style::turn_icon(
-        icon(&ic::CHEVRON_DOWN, 14.0).key("chevron").color(p.icon_muted),
-        if open { 0.0 } else { -std::f32::consts::FRAC_PI_2 },
-    )
-    .mirror_in_rtl()
-    .a11y_hidden();
-    let button_label = (!searching).then(|| format!("{name} models"));
+    let chevron = super::chrome::provider_chevron(p, open);
+    let button_label = (group != ProviderGroup::SearchResult).then(|| format!("{name} models"));
     let mut header = row()
         .key("header")
         .w_full()
@@ -216,8 +203,8 @@ fn provider_inner(s: &dyn provider_ops::ProviderOps, p: &Pal, items: &[Item], se
 
 /// A provider's section (`settings-models-provider`): its collapsible header over a `catalog` card.
 /// Active searches keep matching sections expanded without altering `collapsed_providers`.
-fn provider<S: PickerHost>(s: &S, p: &Pal, items: &[Item], selected: &str, searching: bool) -> El {
-    provider_inner(s, p, items, selected, searching)
+fn provider<S: PickerHost>(s: &S, p: &Pal, items: &[Item], selected: &str) -> El {
+    provider_inner(s, p, items, selected)
 }
 
 /// Manage models or Connect an integration: `Button` ghost, 40 tall, its icon then its words.

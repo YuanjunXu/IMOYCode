@@ -173,6 +173,14 @@ pub struct PickerCatalog {
     pub(crate) cache: cache::ParsedCache,
 }
 
+/// Search temporarily reveals matches without changing the user's folds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ProviderGroup {
+    Expanded,
+    Collapsed,
+    SearchResult,
+}
+
 /// Window-scoped composer picker UI state (open overlay, highlight, picks, hover, prefs).
 #[derive(Default)]
 pub struct PickersState {
@@ -204,7 +212,7 @@ pub struct PickersState {
     pub presets_store: ModelPresetsStore,
     /// Manage models, while it's open.
     pub manage: Option<manage::Manage>,
-    /// Provider groups folded shut in the narrow/mobile model picker drawer (cleared on close).
+    /// Provider groups folded shut in the model picker or drawer (cleared on close).
     pub collapsed_providers: HashSet<String>,
     /// Memoized model-picker items (`Rc<[Item]>`), cleared on close so zero bytes stay retained.
     pub(crate) items_cache: items_cache::ModelItemsCache,
@@ -353,6 +361,29 @@ impl Pickers {
     pub(crate) fn manage_search_mut(&mut self) -> Option<&mut TextEdit> {
         Tracked::untracked(&self.state).manage.as_ref()?;
         self.state.manage.as_mut().map(|m| &mut m.search)
+    }
+
+    pub(crate) fn provider_group(&self, group: &str) -> ProviderGroup {
+        if !self.search.text.trim().is_empty() {
+            ProviderGroup::SearchResult
+        } else if self.collapsed_providers.contains(group) {
+            ProviderGroup::Collapsed
+        } else {
+            ProviderGroup::Expanded
+        }
+    }
+
+    pub(crate) fn toggle_provider(&mut self, group: &str) {
+        match self.provider_group(group) {
+            ProviderGroup::Expanded => {
+                self.collapsed_providers.insert(group.to_owned());
+                self.hover = hover::Hover::fresh();
+            }
+            ProviderGroup::Collapsed => {
+                self.collapsed_providers.remove(group);
+            }
+            ProviderGroup::SearchResult => {}
+        }
     }
 
     pub(crate) fn toggle_favorite_key(&mut self, key: &str) {

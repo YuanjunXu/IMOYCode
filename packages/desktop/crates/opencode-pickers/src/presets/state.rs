@@ -10,7 +10,7 @@ use super::{
     Offer, OfferFilter, Preset, account_name, account_of_str, offer_of, offer_query,
     speed_for, speed_query,
 };
-use crate::{PickerHost, Pickers, search};
+use crate::{PickerHost, Pickers, ProviderGroup, search};
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) enum SpeedMenu {
@@ -417,25 +417,38 @@ fn offers_list<'a>(pk: &'a Pickers, valid: &[ValidPreset<'a>]) -> Vec<OfferEntry
     out
 }
 
-pub(super) fn group_rows<'a>(pk: &Pickers, rows: Vec<Row<'a>>) -> Vec<Entry<'a>> {
-    let mut index: FxHashMap<&'a str, usize> = FxHashMap::default();
-    let mut groups: Vec<Vec<Row<'a>>> = Vec::new();
-    for row in rows {
-        let acc = model_account_str(pk, row.model);
-        let slot = index.entry(acc).or_insert_with(|| {
-            groups.push(Vec::new());
-            groups.len() - 1
+/// Keep headings in first-seen order. Only build rows for expanded groups so the
+/// viewport, keyboard navigation and numbered shortcuts all see the same models.
+pub(super) fn group_by_account<'a, T>(
+    pk: &Pickers,
+    items: Vec<T>,
+    model_of: impl Fn(&T) -> &'a Model,
+    row_of: impl Fn(T) -> Row<'a>,
+) -> Vec<Entry<'a>> {
+    let mut index = FxHashMap::default();
+    let mut groups = Vec::new();
+    for item in items {
+        let model = model_of(&item);
+        let acc = model_account_str(pk, model);
+        let (slot, state) = *index.entry(acc).or_insert_with(|| {
+            groups.push(Entry::Section {
+                heading: Heading::Account(acc),
+                label: model_account_name(pk, model),
+                rows: Vec::new(),
+            });
+            (groups.len() - 1, pk.provider_group(acc))
         });
-        groups[*slot].push(row);
+        if state != ProviderGroup::Collapsed
+            && let Entry::Section { rows, .. } = &mut groups[slot]
+        {
+            rows.push(row_of(item));
+        }
     }
-    groups.into_iter().filter_map(|rows| {
-        let model = rows.first()?.model;
-        Some(Entry::Section {
-            heading: Heading::Account(model_account_str(pk, model)),
-            label: model_account_name(pk, model),
-            rows,
-        })
-    }).collect()
+    groups
+}
+
+fn group_rows<'a>(pk: &Pickers, rows: Vec<Row<'a>>) -> Vec<Entry<'a>> {
+    group_by_account(pk, rows, |row| row.model, |row| row)
 }
 
 /// Keep direct matches, including reordered terms, ahead of loose matches.

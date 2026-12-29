@@ -8,14 +8,65 @@ use rune::{El, Transition, Tx, col, el, icon, row, text};
 use super::rows::{PresetRowData, memo_preset_row};
 use super::{HEADING, ROW_TEXT, SMALL, heading_key, speed_icon};
 use crate::presets::reorder::{EDGE, FIRST_HEADING_H, Placement, ROW_H as PRESET_ROW_H};
-use crate::presets::state::{Entry, Heading, Row, RowKind, row_offer};
+use crate::presets::state::{Entry, Heading, Row, RowKind, SpeedEvent, row_offer};
 use crate::presets::{PRESET_SLOTS, Preset, STAR, same_preset, speed_name, speed_query};
-use crate::{PickerHost, Pickers};
+use crate::{PickerHost, Pickers, ProviderGroup};
 
 const PRESET_BANNER_EST_H: f32 = 34.0;
 
 fn heading_height(index: usize) -> f32 {
     if index == 0 { FIRST_HEADING_H } else { 34.0 }
+}
+
+fn section_heading(
+    p: &Pal,
+    pk: &Pickers,
+    heading: Heading<'_>,
+    label: &str,
+    height: f32,
+    wire_toggle: fn(El, String) -> El,
+) -> El {
+    let title = text(label.to_owned())
+        .font(HEADING)
+        .color(p.muted)
+        .help_when_truncated(label)
+        .help_above()
+        .truncate_fade()
+        .shrink()
+        .min_w(0.0);
+    let header = row()
+        .key("heading")
+        .sticky_top(0.0)
+        .fill(p.popup_fill(p.layer1))
+        .w_full()
+        .h(height)
+        .items_end();
+    let (id, open) = match heading {
+        Heading::Account(id) => match pk.provider_group(id) {
+            ProviderGroup::Expanded => (id, true),
+            ProviderGroup::Collapsed => (id, false),
+            ProviderGroup::SearchResult => return header.px(8.0).pb(7.0).child(title),
+        },
+        Heading::Favorites | Heading::Recent => return header.px(8.0).pb(7.0).child(title),
+    };
+    let button = row()
+        .key(format!("preset-toggle-{id}"))
+        .role("button")
+        .label(label.to_owned())
+        .expanded(open)
+        .preserve_focus_on_press(true)
+        .tab_index(-1)
+        .w_full()
+        .h(28.0)
+        .px(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(5.0)
+        .hover(p.hover)
+        .press(p.pressed)
+        .child(crate::chrome::provider_chevron(p, open))
+        .child(title);
+    header.child(wire_toggle(button, id.to_owned()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -28,6 +79,7 @@ fn list_section_inner(
     active: Option<&Row<'_>>,
     current: Option<&Preset>,
     max_h: f32,
+    wire_toggle: fn(El, String) -> El,
     render_row: &dyn Fn(PresetRowData<'_>) -> El,
 ) -> El {
     let (_, speed_rest) = speed_query(query);
@@ -99,27 +151,12 @@ fn list_section_inner(
                     let h = heading_height(index);
                     // The section bounds push the pinned heading out as the next one arrives.
                     // Keep the scroll anchor on the section's unpinned origin when starring.
-                    let mut group = col().key(heading_key(*heading)).role("group").label(label.clone()).w_full().child(
-                        row()
-                            .key("heading")
-                            .sticky_top(0.0)
-                            .fill(p.popup_fill(p.layer1))
-                            .w_full()
-                            .h(h)
-                            .px(8.0)
-                            .pb(7.0)
-                            .items_end()
-                            .child(
-                                text(label.clone())
-                                    .font(HEADING)
-                                    .color(p.muted)
-                                    .help_when_truncated(label)
-                                    .help_above()
-                                    .truncate_fade()
-                                    .shrink()
-                                    .min_w(0.0),
-                            ),
-                    );
+                    let mut group = col()
+                        .key(heading_key(*heading))
+                        .role("group")
+                        .label(label.clone())
+                        .w_full()
+                        .child(section_heading(p, pk, *heading, label, h, wire_toggle));
                     y += h;
                     let mut skipped = None;
                     for (idx, r) in rows.iter().enumerate() {
@@ -246,6 +283,16 @@ pub(super) fn list_section<S: PickerHost>(
         active,
         current,
         max_h,
+        |button, id| {
+            button.on_press(move |s: &mut S, tx: &mut Tx| {
+                let pk = s.pickers_mut();
+                pk.toggle_provider(&id);
+                pk.preset_menu.speed_menu.step(SpeedEvent::Close);
+                crate::presets::details::dismiss(pk);
+                tx.keep_on_screen(format!("preset-toggle-{id}"));
+                tx.instant();
+            })
+        },
         &|mut data| {
             if !numbers {
                 data.number = None;
