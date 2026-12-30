@@ -24,7 +24,7 @@ index 0b32b34a77..f4c279f5cb 100644
 -  readonly experimental?: { readonly mcp_apps?: boolean | null } | undefined
 +  readonly experimental?: { readonly home_memory?: boolean | null; readonly mcp_apps?: boolean | null } | undefined
  }
- 
+
  export type ExperimentalConfigUpdateOutput = void
 diff --git a/packages/core/src/config.ts b/packages/core/src/config.ts
 index 9d934c1b84..8fddb53f8a 100644
@@ -43,7 +43,7 @@ index 9d934c1b84..8fddb53f8a 100644
 +  }
 +  return updated
  }
- 
+
  function applyAgentModelPatch(text: string, id: string, model: string | null) {
 diff --git a/packages/protocol/openapi.json b/packages/protocol/openapi.json
 index 8749d9838b..0942c7f599 100644
@@ -78,68 +78,74 @@ index a2408300ca..8fbeee37ce 100644
      mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
    }).pipe(optional),
  }).annotate({ identifier: "Config.Patch" })
-diff --git a/packages/server/test/config.test.ts b/packages/server/test/config.test.ts
-index c02bbef2d4..6209fa199d 100644
---- a/packages/server/test/config.test.ts
-+++ b/packages/server/test/config.test.ts
-@@ -99,7 +99,7 @@ it.live("updates the global shell without replacing unrelated JSONC", () =>
+diff --git a/packages/schema/src/config/flag.ts b/packages/schema/src/config/flag.ts
+index f240fa06d2..86d314ab4a 100644
+--- a/packages/schema/src/config/flag.ts
++++ b/packages/schema/src/config/flag.ts
+@@ -57,7 +57,7 @@ export const registry = {
+ export type Key = keyof typeof registry
+
+ /** Flags the server reports to clients at `GET /api/experimental/flag`, so they can adapt their UI. */
+-export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "sidebar_multi_select", "no_project"]
++export const ui: readonly Key[] = ["full_codemode", "home_memory", "mcp_apps", "sidebar_multi_select", "no_project"]
+
+ export const optInOnly: ReadonlySet<Key> = new Set(["todo", "model_speeds"])
+
+diff --git a/packages/server/test/flag.test.ts b/packages/server/test/flag.test.ts
+index b20b8a68f8..f0367f569a 100644
+--- a/packages/server/test/flag.test.ts
++++ b/packages/server/test/flag.test.ts
+@@ -38,6 +38,7 @@ it.live("reports full_codemode on by default in dev builds", () =>
+       location: expect.objectContaining({ directory: result.project }),
+       data: {
+         full_codemode: true,
++        home_memory: true,
+         mcp_apps: true,
+         sidebar_multi_select: true,
+         no_project: true,
+@@ -51,6 +52,7 @@ it.live("reports full_codemode off by default in releases", () =>
+     const result = yield* request({ channel: "latest" })
+     expect(result.body.data).toEqual({
+       full_codemode: false,
++      home_memory: false,
+       mcp_apps: false,
+       sidebar_multi_select: false,
+       no_project: false,
+@@ -64,12 +66,14 @@ it.live("follows the project's opencode.json", () =>
+     const off = yield* request({ channel: "dev", project: { experimental: { full_codemode: false } } })
+     expect(on.body.data).toEqual({
+       full_codemode: true,
++      home_memory: false,
+       mcp_apps: false,
+       sidebar_multi_select: false,
+       no_project: false,
+     })
+     expect(off.body.data).toEqual({
+       full_codemode: false,
++      home_memory: true,
+       mcp_apps: true,
+       sidebar_multi_select: true,
+       no_project: true,
+@@ -87,12 +91,14 @@ it.live("lets OPENCODE_FLAGS override config", () =>
+     const off = yield* request({ channel: "dev", overrides: "-full_codemode" })
+     expect(on.body.data).toEqual({
+       full_codemode: true,
++      home_memory: false,
+       mcp_apps: false,
+       sidebar_multi_select: false,
+       no_project: false,
+     })
+     expect(off.body.data).toEqual({
+       full_codemode: false,
++      home_memory: true,
+       mcp_apps: true,
+       sidebar_multi_select: true,
+       no_project: true,
+@@ -103,6 +109,6 @@ it.live("lets OPENCODE_FLAGS override config", () =>
+ it.live("only reports allowlisted flags", () =>
+   Effect.gen(function* () {
+     const result = yield* request({ channel: "dev", overrides: "all" })
+-    expect(Object.keys(result.body.data)).toEqual(["full_codemode", "mcp_apps", "sidebar_multi_select", "no_project"])
++    expect(Object.keys(result.body.data)).toEqual(["full_codemode", "home_memory", "mcp_apps", "sidebar_multi_select", "no_project"])
    }),
  )
- 
--it.live("sets and clears the global mcp_apps flag without replacing unrelated JSONC", () =>
-+it.live("sets and clears global memory and MCP flags without replacing unrelated JSONC", () =>
-   Effect.gen(function* () {
-     const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-config-mcp-apps-")))
-     const global = path.join(tmp.path, "global")
-@@ -116,23 +116,45 @@ it.live("sets and clears the global mcp_apps flag without replacing unrelated JS
-       ),
-     )
-     const server = yield* startServer(global)
--    const patch = (mcp_apps: boolean | null) =>
-+    const patch = (experimental: { mcp_apps?: boolean | null; home_memory?: boolean | null }) =>
-       Effect.promise(() =>
-         fetch(new URL("/api/experimental/config", server.base), {
-           method: "PATCH",
-           headers: { ...server.headers, "content-type": "application/json" },
--          body: JSON.stringify({ experimental: { mcp_apps } }),
-+          body: JSON.stringify({ experimental }),
-         }),
-       )
- 
--    expect((yield* patch(true)).status).toBe(204)
-+    const reloadFlags = () =>
-+      Effect.promise(async () => {
-+        const reload = await fetch(new URL("/api/location/reload", server.base), {
-+          method: "POST",
-+          headers: server.headers,
-+        })
-+        expect(reload.status).toBe(204)
-+        const response = await fetch(new URL("/api/experimental/flag", server.base), { headers: server.headers })
-+        return response.json()
-+      })
-+
-+    expect((yield* patch({ mcp_apps: true, home_memory: false })).status).toBe(204)
-+    expect(yield* reloadFlags()).toMatchObject({ data: { home_memory: false, mcp_apps: true } })
-     expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).toContain("// keep this comment")
--    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({ subagent_depth: 2, mcp_apps: true })
-+    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({
-+      subagent_depth: 2,
-+      mcp_apps: true,
-+      home_memory: false,
-+    })
- 
--    expect((yield* patch(false)).status).toBe(204)
-+    expect((yield* patch({ mcp_apps: false })).status).toBe(204)
-     expect((yield* readConfigDoc(server, config))?.info.experimental?.mcp_apps).toBe(false)
- 
--    expect((yield* patch(null)).status).toBe(204)
-+    expect((yield* readConfigDoc(server, config))?.info.experimental?.home_memory).toBe(false)
-+    expect((yield* patch({ home_memory: true })).status).toBe(204)
-+    expect(yield* reloadFlags()).toMatchObject({ data: { home_memory: true, mcp_apps: false } })
-+    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({ mcp_apps: false, home_memory: true })
-+
-+    expect((yield* patch({ mcp_apps: null, home_memory: null })).status).toBe(204)
-+    expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).not.toContain("home_memory")
-     expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).not.toContain("mcp_apps")
-     expect((yield* readConfigDoc(server, config))?.info.experimental?.subagent_depth).toBe(2)
-   }),

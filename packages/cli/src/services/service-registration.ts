@@ -1,6 +1,7 @@
 export * as ServiceRegistration from "./service-registration"
 
-import { Service, type Info } from "@opencode/client/effect/service"
+import { Service } from "@opencode/client/effect/service"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import { Duration, Effect, FileSystem, Schedule, Schema } from "effect"
 import { HttpServer } from "effect/http"
@@ -8,9 +9,25 @@ import { NetAddress } from "effect/net"
 import { IMOY_ENGINE, IMOY_VERSION } from "../version"
 import { diagnosticUrl } from "../util/diagnostics"
 
-const infoJson = Schema.fromJsonString(Service.Info)
+const Info = Schema.Struct({ ...Service.Info.fields, engine: Schema.optional(Schema.String) })
+type Info = typeof Info.Type
+const infoJson = Schema.fromJsonString(Info)
 const encodeInfo = Schema.encodeEffect(infoJson)
-const decodeInfo = Schema.decodeUnknownEffect(infoJson)
+export const decodeInfo = Schema.decodeUnknownEffect(infoJson)
+const parseInfo = Schema.decodeUnknownSync(infoJson)
+
+// ensure 替换服务后会再次探测，同一回调必须读取新实例的引擎标签。
+export function versionCheck(file: string) {
+  return (version: string) => {
+    if (version !== IMOY_VERSION) return false
+    try {
+      const info = parseInfo(readFileSync(file, "utf8"))
+      return info.version === version && info.engine === IMOY_ENGINE
+    } catch {
+      return false
+    }
+  }
+}
 
 export const register = Effect.fnUntraced(function* (options: {
   readonly address: NetAddress.SocketAddress
@@ -40,14 +57,12 @@ export const register = Effect.fnUntraced(function* (options: {
     found.url === info.url &&
     found.pid === info.pid &&
     found.password === info.password
-  yield* fs
-    .writeFileString(temp, encoded, { mode: 0o600 })
-    .pipe(
-      // Windows rename can fail with EPERM while a contender or test polls the registration file.
-      Effect.andThen(
-        fs.rename(temp, options.file).pipe(Effect.retry({ times: 20, schedule: Schedule.spaced("10 millis") })),
-      ),
-    )
+  yield* fs.writeFileString(temp, encoded, { mode: 0o600 }).pipe(
+    // Windows rename can fail with EPERM while a contender or test polls the registration file.
+    Effect.andThen(
+      fs.rename(temp, options.file).pipe(Effect.retry({ times: 20, schedule: Schedule.spaced("10 millis") })),
+    ),
+  )
   yield* current.pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("managed service registration check failed; shutting down", {

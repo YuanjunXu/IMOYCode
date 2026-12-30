@@ -1,5 +1,5 @@
 import { Global } from "@opencode/util/global"
-import { IMOY_CHANNEL, IMOY_ENGINE, IMOY_VERSION } from "../version"
+import { IMOY_CHANNEL, IMOY_VERSION } from "../version"
 import { Hash } from "@opencode/util/hash"
 import { Service } from "@opencode/client/effect/service"
 import { OpenCode } from "@opencode/client/promise"
@@ -8,6 +8,7 @@ import { randomBytes } from "crypto"
 import path from "path"
 import { selfCommand } from "../util/process"
 import { RemoteTunnel } from "./remote-tunnel"
+import { ServiceRegistration } from "./service-registration"
 
 // The CLI's service configuration file, plus the Service.EnsureOptions binding that
 // points the client package's service operations at this CLI: which
@@ -46,7 +47,6 @@ const decodeInfo = Schema.decodeUnknownResult(Schema.fromJsonString(Info))
 const decodeLegacy = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ ...Info.fields, remote: Schema.Boolean })),
 )
-const decodeRegistration = Schema.decodeUnknownEffect(Schema.fromJsonString(Service.Info))
 
 export function filename(channel = IMOY_CHANNEL) {
   if (channel === "latest" || channel === "dev" || channel === "beta" || channel === "next") return "service.json"
@@ -59,7 +59,7 @@ export const storageKey = Effect.fn("ServiceConfig.storageKey")(function* (serve
   const fs = yield* FileSystem.FileSystem
   const registration = yield* fs
     .readFileString(path.join(global.state, filename(channel)))
-    .pipe(Effect.flatMap(decodeRegistration), Effect.option)
+    .pipe(Effect.flatMap(ServiceRegistration.decodeInfo), Effect.option)
   const url = new URL(server)
   const address = url.origin + url.pathname.replace(/\/+$/, "")
   if (Option.isSome(registration) && registration.value.url.replace(/\/+$/, "") === address) return undefined
@@ -108,7 +108,7 @@ export const migrateRegistration = Effect.fnUntraced(function* (
   const fs = yield* FileSystem.FileSystem
   const text = yield* fs.readFileString(legacy).pipe(Effect.option)
   if (Option.isNone(text)) return
-  const registration = yield* decodeRegistration(text.value).pipe(Effect.option)
+  const registration = yield* ServiceRegistration.decodeInfo(text.value).pipe(Effect.option)
   if (Option.isNone(registration)) return
   if (!versionBelongsToChannel(registration.value.version, channel, installedVersion)) return
   yield* fs.writeFileString(file, text.value, { flag: "wx", mode: 0o600 }).pipe(Effect.ignore)
@@ -162,10 +162,10 @@ export const registrationFile = Effect.fnUntraced(function* () {
 })
 
 export const options = Effect.fnUntraced(function* (input: { readonly checkVersion?: boolean } = {}) {
+  const file = yield* registrationFile()
   return {
-    file: yield* registrationFile(),
-    version: input.checkVersion ? IMOY_VERSION : undefined,
-    engine: input.checkVersion ? IMOY_ENGINE : undefined,
+    file,
+    version: input.checkVersion ? ServiceRegistration.versionCheck(file) : undefined,
     env: processEnv((yield* read()).env),
     command: [...selfCommand(), "serve", "--service"],
   }
@@ -310,8 +310,7 @@ export const get = Effect.fn("cli.service-config.get")(function* (key?: string, 
 
 export const set = Effect.fn("cli.service-config.set")(function* (key: string, value: string, nestedValue?: string) {
   const selected = configKey(key)
-  if (selected !== "env" && nestedValue !== undefined)
-    throw new Error(`Usage: imoy service set ${selected} <value>`)
+  if (selected !== "env" && nestedValue !== undefined) throw new Error(`Usage: imoy service set ${selected} <value>`)
   switch (selected) {
     case "disabled": {
       if (value !== "true" && value !== "false") throw new Error("Disabled must be true or false")

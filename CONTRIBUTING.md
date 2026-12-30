@@ -56,6 +56,6 @@ GitHub Actions 每天北京时间 02:30 对默认分支 `dev` 运行基础检查
 
 ## 引擎和许可
 
-`engine/packages/` 由[引擎更新脚本](README.md#更新引擎)同步。产品适配优先放入 `engine/src/` 或 `packages/product/`。升级 PR 请列出上游标签、补丁变化、兼容性及联调结果，避免混入其他功能。
+`engine/packages/` 由[引擎更新脚本](README.md#更新引擎)同步。先检查现有 SDK 和插件接口，把产品适配放入 `engine/src/` 或 `packages/product/`。仅在上游接口无法满足需求时维护[独立补丁](README.md#维护引擎补丁)，注明影响的行为和验证方式。避免在加载器中通过替换源码增加业务逻辑。升级 PR 请列出上游标签、补丁变化、兼容性及联调结果，避免混入其他功能。
 
 项目使用 [MIT 许可](LICENSE)。请确认你有权提交所贡献的内容，保留 OpenCode 的版权声明及 [engine/LICENSE](engine/LICENSE)。引入字体、图标、代码或其他第三方资源时，请附来源与适用许可。

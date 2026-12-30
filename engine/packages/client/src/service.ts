@@ -19,8 +19,6 @@ export type DiscoverOptions = {
   readonly file?: string
   /** Required exact service version or compatibility predicate. */
   readonly version?: string | ((version: string) => boolean)
-  /** Engine tag required by a bundled client. */
-  readonly engine?: string
 }
 
 /** Reason ensuring the service requires a new process. */
@@ -56,7 +54,6 @@ export type Info = {
   readonly id?: string
   /** OpenCode version served by the process. */
   readonly version?: string
-  readonly engine?: string
   /** Base URL advertised by the service. */
   readonly url: string
   /** Operating system process identifier. */

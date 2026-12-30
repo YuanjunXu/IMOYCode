@@ -1,4 +1,5 @@
 import { createMemo, createSignal, onMount } from "solid-js"
+import { updateFlags, type FlagPatch } from "@imoycode/engine/flag"
 import type { ConfigFlag } from "@opencode/schema/config/flag"
 import { useConfig, useNewDesigns } from "../config"
 import { flagEnabled, flagState } from "../config/flag"
@@ -15,7 +16,7 @@ type Experiment = {
   title: string
   description: string
   default?: boolean
-} & ({ id: "side_threads" | "tool_updates"; server: true } | { id: string; server?: false; flag?: ConfigFlag.Key })
+} & ({ id: keyof FlagPatch; server: true } | { id: string; server?: false; flag?: ConfigFlag.Key })
 
 // In-flight features anyone can opt into. Each entry is temporary: an
 // experiment either graduates (delete the entry, make the behavior
@@ -124,10 +125,8 @@ export function DialogExperiments() {
     setSaving(true)
     try {
       if (experiment.server) {
-        const api = client.api
         const ref = location.ref
-        await api.experimental.config.update({ experimental: { [experiment.id]: next } })
-        await api.location.reload()
+        await updateFlags(client.api, { [experiment.id]: next })
         data.location.flags.invalidate(ref)
         await data.location.flags.sync(ref)
         const actual = data.location.flags.list(ref)?.[experiment.id]
