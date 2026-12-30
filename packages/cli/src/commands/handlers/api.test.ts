@@ -63,6 +63,14 @@ describe("api response output", () => {
     expect(written.join("")).toBe('{"ok":true}' + EOL)
   })
 
+  test("does not append a newline for redirected output", async () => {
+    const output = new PassThrough()
+    const written: string[] = []
+    output.on("data", (chunk: Buffer) => written.push(chunk.toString()))
+    await writeBody(new Response('{"ok":true}').body, output, false)
+    expect(written.join("")).toBe('{"ok":true}')
+  })
+
   test("stops reading a stream that never ends once the output closes", async () => {
     const output = new PassThrough()
     const cancelled = Promise.withResolvers<void>()

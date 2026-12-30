@@ -125,7 +125,7 @@ pub(super) fn discover(file: &Path, required_version: Option<&str>) -> Option<Di
     if found.state != ServiceState::Ready || !found.compatible {
         return None;
     }
-    if !matches_version(found.version.as_deref(), required_version) {
+    if !matches_version(found.version.as_deref(), &found.info, required_version) {
         return None;
     }
     Some(Discovered { endpoint: found.endpoint, pid: found.info.pid, version: found.version, adopted_existing: true })
@@ -659,8 +659,8 @@ pub(super) fn ensure(opts: &EnsureOptions<'_>, disposed: &AtomicBool) -> Result<
                 Decision::Replace { pty } => {
                     replaces = replaces.saturating_add(1);
                     eprintln!(
-                        "IMOY: replacing background service (pid {}, version {:?} -> {:?}, attempt #{replaces})",
-                        svc.info.pid, svc.version, opts.version
+                        "IMOY: replacing background service (pid {}, version {:?} -> {:?}, engine {:?} -> {:?}, attempt #{replaces})",
+                        svc.info.pid, svc.version, opts.version, svc.info.engine, option_env!("IMOY_RUNE_ENGINE_VERSION")
                     );
                     if replaces >= 2 && reported == RetryReport::Quiet {
                         reported = RetryReport::Reported;

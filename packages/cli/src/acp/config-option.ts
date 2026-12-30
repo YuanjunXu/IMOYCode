@@ -1,4 +1,4 @@
-import type { SessionConfigOption } from "@agentclientprotocol/sdk"
+import type { SessionConfigOption, SessionModeState } from "@agentclientprotocol/sdk"
 import type { Agent } from "@opencode/schema/agent"
 import { Model } from "@opencode/schema/model"
 import { Provider } from "@opencode/schema/provider"
@@ -7,6 +7,7 @@ import { builtinCommands, findModel, type Catalog } from "./catalog"
 import { ACPError } from "./error"
 
 const DEFAULT_VARIANT_VALUE = "default"
+const modelOptions = new WeakMap<Catalog, { value: string; name: string }[]>()
 
 export type Selection = {
   readonly model?: Model.Ref
@@ -22,6 +23,17 @@ export function currentModel(catalog: Catalog, selection: Selection) {
 export function configOptions(catalog: Catalog, selection: Selection): SessionConfigOption[] {
   const model = currentModel(catalog, selection)
   const variants = findModel(catalog.models, model)?.variants.map((variant) => variant.id) ?? []
+  // 同一目录快照的模型列表只排序一次。
+  let options = modelOptions.get(catalog)
+  if (!options) {
+    options = catalog.models
+      .toSorted((a, b) => Order.String(a.providerID, b.providerID) || a.name.localeCompare(b.name))
+      .map((item) => ({
+        value: advertisedModel(item),
+        name: `${catalog.providerNames.get(item.providerID) ?? item.providerID} / ${item.name}`,
+      }))
+    modelOptions.set(catalog, options)
+  }
   return [
     {
       id: "model",
@@ -29,12 +41,7 @@ export function configOptions(catalog: Catalog, selection: Selection): SessionCo
       category: "model",
       type: "select",
       currentValue: advertisedModel(model),
-      options: catalog.models
-        .toSorted((a, b) => Order.String(a.providerID, b.providerID) || a.name.localeCompare(b.name))
-        .map((item) => ({
-          value: advertisedModel(item),
-          name: `${catalog.providerNames.get(item.providerID) ?? item.providerID} / ${item.name}`,
-        })),
+      options,
     },
     ...(variants.length > 0
       ? [
@@ -60,7 +67,7 @@ export function configOptions(catalog: Catalog, selection: Selection): SessionCo
       name: "Session Mode",
       category: "mode",
       type: "select",
-      currentValue: selection.modeID ?? catalog.defaultModeID,
+      currentValue: currentMode(catalog, selection),
       options: catalog.modes.map((mode) => ({
         value: mode.id,
         name: mode.name,
@@ -68,6 +75,22 @@ export function configOptions(catalog: Catalog, selection: Selection): SessionCo
       })),
     },
   ]
+}
+
+export function currentMode(catalog: Catalog, selection: Selection) {
+  return selection.modeID ?? catalog.defaultModeID
+}
+
+/** 兼容使用 modes 的 ACP 客户端。 */
+export function modeState(catalog: Catalog, selection: Selection): SessionModeState {
+  return {
+    currentModeId: currentMode(catalog, selection),
+    availableModes: catalog.modes.map((mode) => ({
+      id: mode.id,
+      name: mode.name,
+      ...(mode.description ? { description: mode.description } : {}),
+    })),
+  }
 }
 
 export function availableCommands(catalog: Catalog) {

@@ -45,7 +45,7 @@ use attachment::parse_attachments;
 pub use compaction::{Compaction, CompactionStatus};
 pub use console_extensions::{CONSOLE_URL, ConsoleMcp, ConsoleMcpLinks, ConsoleWorkspace, console_mcp_links, console_mcps, console_skill_link, console_workspace};
 pub use go_refusal::{GoAction, GoActionKind, GoFundingSource, GoProduct, GoReason, GoRefusal, GoWindow, decode_go_limit_legacy, decode_go_refusal, has_raw_go_action, legacy_go_link, parse_iso_ms};
-pub use inbox::{Delivery, Inbox, InboxChange, InboxItem, InboxRead, NoticeEffect, NoticeEvent, NoticeState, forget_inbox_payload, inbox_payload, parse_inbox_item, step_notice};
+pub use inbox::{Delivery, Inbox, InboxChange, InboxItem, InboxRead, NoticeEffect, NoticeEvent, NoticeState, forget_inbox_payload, inbox_payload, parse_inbox_item, set_inbox_payload, step_notice};
 pub use intern::{
     InternedDir, InternedStr, InternedToolName, OptInternedStr, OptParentId, OptSharedStr,
     OptTimestamp, PackedTokens, SharedStr, intern_agent, intern_agent_opt,
@@ -464,6 +464,10 @@ impl TextPhase {
 }
 
 impl Message {
+    pub fn last_non_empty_id(messages: &[Self]) -> Option<&str> {
+        messages.iter().rev().map(Self::id).find(|id| !id.is_empty())
+    }
+
     pub fn id(&self) -> &str {
         match self {
             Message::User { id, .. } | Message::Note { id, .. } => id,

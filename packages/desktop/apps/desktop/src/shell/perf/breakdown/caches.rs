@@ -21,6 +21,7 @@ use crate::App;
 #[inline(never)]
 pub(super) fn collect(app: &App, (custom_diff_bytes, tree_tls_bytes): (usize, usize), push: &mut dyn FnMut(&'static str, usize)) {
     let slots = &app.kernel.slots;
+    push("app.plugins.btw", slots.try_untracked(&crate::plugin_host::native::thread::THREADS).map_or(0, |threads| threads.estimated_bytes()));
     push("app.session.reply_media", slots.try_untracked(&crate::session::media::INDEX).map_or(0, |s| s.estimated_bytes()));
     push(
         "app.plugins.custom_diffs",
@@ -321,6 +322,9 @@ fn pending_heap_bytes(p: &opencode_kit::model::Pending) -> usize {
                 std::mem::size_of_val(input) + match input {
                     PermissionInput::Arguments(args) => vec_bytes(args)
                         + sat_sum(args.iter().map(|(key, val)| key.capacity() + val.capacity())),
+                    PermissionInput::Api { arguments, routes } => vec_bytes(arguments)
+                        + sat_sum(arguments.iter().map(|(key, val)| key.capacity() + val.capacity()))
+                        + vec_bytes(routes) + sat_sum(routes.iter().map(String::capacity)),
                     PermissionInput::Publish { title, provider, destination, visibility } =>
                         title.capacity() + provider.capacity() + destination.capacity() + visibility.capacity(),
                 }

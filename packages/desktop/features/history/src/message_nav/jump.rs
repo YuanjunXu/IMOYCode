@@ -14,7 +14,7 @@ use std::time::Duration;
 use opencode_kit::client::Server;
 use opencode_kit::model::{ColdChunk, Message, Transcript, prompt_extras_generation, user_created_generation};
 use opencode_kit::servers::ServerKey;
-use opencode_search::query::{cycle, percent_encode};
+use opencode_search::query::cycle;
 use opencode_ui::dialog as dlg;
 use opencode_ui::popover::ViewportWindow;
 use opencode_ui::scroller::{Bar, scroller};
@@ -535,39 +535,16 @@ fn created(id: &str) -> i64 {
 /// agents and skills that aren't mentions in them.
 pub async fn history(server: &Server, sid: &str, attachment: &str) -> Result<Vec<Prompt>, String> {
     let mut out = Vec::new();
-    let mut cursor: Option<String> = None;
-    let mut cursor_retried = false;
-    loop {
-        let after = cursor.as_deref().map(|c| format!("&cursor={}", percent_encode(c))).unwrap_or_default();
-        // Matches `packages/app/src/session/dialog-jump-to-message.tsx:121` (30 s per page,
-        // with `experimental-media-uri` so large attachments stay refs).
-        let page = match server
-            .read_media_refs_within(&format!("/api/session/{sid}/message?type=user&limit=200{after}"), Duration::from_secs(30))
-            .await
-        {
-            Ok(page) => page,
-            Err(e) if cursor.is_some() && !cursor_retried && e.is_invalid_cursor_error() => {
-                cursor = None;
-                cursor_retried = true;
-                out.clear();
-                continue;
-            }
-            Err(e) => return Err(e.to_string()),
-        };
-        let data = page["data"].as_array();
-        let raw_len = data.map_or(0, Vec::len);
-        for m in data.into_iter().flatten().filter(|m| m["type"] == "user") {
-            out.push(Prompt {
-                id: m["id"].as_str().unwrap_or_default().to_owned(),
-                text: words(m, attachment),
-                created: m["time"]["created"].as_i64().unwrap_or(0),
-            });
-        }
-        cursor = page["cursor"]["next"].as_str().map(str::to_owned);
-        if raw_len < 200 || cursor.is_none() {
-            return Ok(out);
-        }
+    let mut pages = crate::prompts::Pages::default();
+    while let Some(page) = pages.next(server, sid).await? {
+        if page.restart { out.clear(); }
+        out.extend(page.messages.iter().map(|m| Prompt {
+            id: m["id"].as_str().unwrap_or_default().to_owned(),
+            text: words(m, attachment),
+            created: m["time"]["created"].as_i64().unwrap_or(0),
+        }));
     }
+    Ok(out)
 }
 
 fn push_word_line(out: &mut String, prefix: Option<char>, s: &str) {

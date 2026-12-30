@@ -546,6 +546,14 @@ pub(super) fn build_reply_meta(
     items
 }
 
+/// Matches `opencode_ui::style::markdown_style`'s High-readability prose measure cap.
+const READABLE_PROSE_W: f32 = 560.0;
+
+/// Maximum trailing-gutter breakout allowed before `TableBleed::EndFirst` centers a table.
+const AUTO_END_BLEED_CAP: f32 = 424.0;
+/// Maximum rescue width for dense wide tables under `TableColumns::Optimal`.
+const AUTO_RESCUE_MAX_W: f32 = 1440.0;
+
 #[inline(never)]
 pub(super) fn bleed_style_for(
     p: &Pal,
@@ -553,11 +561,24 @@ pub(super) fn bleed_style_for(
     col_w: f32,
     avail_w: f32,
 ) -> Option<(rune_kit::MarkdownStyle, bool, f32, f32)> {
-    use opencode_ui::readability::TableWidth;
+    use opencode_ui::readability::{TableColumns, TableWidth, table_columns};
     if avail_w <= col_w {
         return None;
     }
-    let measure = if p.readable { col_w.min(560.0) } else { col_w };
+    let measure = if p.readable { col_w.min(READABLE_PROSE_W) } else { col_w };
+    let centered = |cap: f32, bleed: rune_kit::TableBleed| {
+        let bleed_w = avail_w.min(cap);
+        let mut style = markdown_style(p, p.text, bleed_w)
+            .prose_width(col_w)
+            .prose_center(true)
+            .table_bleed(bleed)
+            .diagram_max_width(col_w);
+        if measure < col_w {
+            style = style.prose_text_width(measure);
+        }
+        // 外层随拖动连续变化，列宽按 4 pt 分档计算。
+        (style, false, cap, 0.0)
+    };
     match tw {
         TableWidth::BleedRight => {
             let gutter = (avail_w - col_w) * 0.5;
@@ -566,12 +587,16 @@ pub(super) fn bleed_style_for(
                 .diagram_max_width(col_w);
             Some((style, false, avail_w, gutter))
         }
-        TableWidth::BleedSymmetric => {
-            let style = markdown_style(p, p.text, avail_w)
-                .prose_width(measure)
-                .prose_center(true)
-                .diagram_max_width(col_w);
-            Some((style, false, avail_w, 0.0))
+        TableWidth::BleedSymmetric | TableWidth::Auto => {
+            let auto = tw == TableWidth::Auto;
+            let cap = if table_columns() == TableColumns::Optimal {
+                let extra = if auto { 2.0 * AUTO_END_BLEED_CAP } else { 0.0 };
+                (col_w + extra).max(AUTO_RESCUE_MAX_W)
+            } else {
+                col_w.max(1120.0)
+            };
+            let bleed = if auto { rune_kit::TableBleed::EndFirst } else { rune_kit::TableBleed::Symmetric };
+            Some(centered(cap, bleed))
         }
         TableWidth::Column => None,
     }

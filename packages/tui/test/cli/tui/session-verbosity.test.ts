@@ -272,6 +272,51 @@ test("until something finishes, the label is the first running item's status", (
   })
 })
 
+test("a background subagent stays active while its child session runs", () => {
+  const message = assistant("a", [])
+  const subagent: SessionMessageAssistantTool = {
+    ...tool("t", "subagent"),
+    state: {
+      status: "completed",
+      input: {},
+      content: [{ type: "text", text: "ok" }],
+      metadata: { sessionID: "ses_child" },
+    },
+  }
+  const items = [{ message, part: subagent }]
+  expect(activitySummary(items, 0, true, (id) => id === "ses_child")).toEqual({ label: "", active: true })
+  expect(activitySummary(items, 0, true, () => false)).toEqual({ label: "1 tool", active: false })
+  expect(activitySummary(items, 0, true)).toEqual({ label: "1 tool", active: false })
+})
+
+test("activity reads each resumed or legacy subagent once and ignores failed continuations", () => {
+  const legacy = tool("old", "task")
+  const resumed = tool("new", "subagent")
+  const failed = tool("failed", "subagent", "error")
+  if (legacy.state.status !== "completed" || resumed.state.status !== "completed" || failed.state.status !== "error")
+    throw new Error("Unexpected tool state")
+  const message = assistant("a", [
+    { ...legacy, state: { ...legacy.state, metadata: { sessionId: "ses_old" } } },
+    { ...resumed, state: { ...resumed.state, input: { sessionID: "ses_resumed" } } },
+    { ...failed, state: { ...failed.state, input: { sessionID: "ses_parent" } } },
+  ])
+  const activity = reduceSessionRows([message], new Set(), false, "low")[0]
+  if (activity.type !== "group") throw new Error("Expected activity")
+  const reads: string[] = []
+  const summary = summarizeActivity(
+    activity,
+    () => message,
+    [],
+    true,
+    (id) => {
+      reads.push(id)
+      return true
+    },
+  )
+  expect(reads).toEqual(["ses_old", "ses_resumed"])
+  expect(summary).toEqual({ label: "1 tool", active: true })
+})
+
 test("busy labels depend only on the tool and whether it is still being prepared", () => {
   const streaming: SessionMessageAssistantTool = {
     ...tool("s", "bash", "running"),

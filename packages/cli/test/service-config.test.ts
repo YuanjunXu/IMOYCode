@@ -62,6 +62,8 @@ it.live("corrupt or unreadable service.json fails cleanly and is never overwritt
         '{"hostname":"0.0.0.0","port":"4096","password":"keep-me","env":{"KEEP":"1"}}\n',
         '{"port": 4096,',
         '{"remote":true,"port":"4096","password":"keep-me"}',
+        '{"password":"keep-me","env":{"TEST":["keep-me"]}}',
+        '{"password":"keep-me",',
       ]
 
       yield* Effect.forEach(samples, (raw) =>
@@ -70,6 +72,7 @@ it.live("corrupt or unreadable service.json fails cleanly and is never overwritt
           const error = yield* ServiceConfig.read().pipe(Effect.flip)
           expect(error).toBeInstanceOf(ServiceConfig.InvalidError)
           expect(error.message).toContain(file)
+          expect(error.message).not.toContain("keep-me")
 
           yield* Effect.forEach(
             [
@@ -123,6 +126,7 @@ test("CLI refuses to overwrite an invalid service.json on serve --service while 
   expect(serve.exitCode).toBe(1)
   expect(serve.stderr).toContain(`Invalid service config at ${file}`)
   expect(serve.stderr).toContain('["port"]')
+  expect(serve.stderr).not.toContain("keep-me")
   expect(await Bun.file(file).text()).toBe(raw)
   expect(await Bun.file(registration).exists()).toBe(false)
 

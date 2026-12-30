@@ -390,9 +390,7 @@ fn store_running_cache(
     });
 }
 
-/// The sessions running below `id`, and idle descendants whose tree still runs a background job,
-/// oldest first, named and dated by their latest call in `id`'s transcript when there is one
-/// (`requests/background.ts`'s `subagents`, anomalyco/opencode#64790, #64951).
+/// 按父子关系展示活动任务，同级按启动时间排序。
 pub fn running_subagents(host: &dyn SubagentsHost, id: &str) -> Vec<Running> {
     running_subagents_rc(host, id).to_vec()
 }
@@ -428,7 +426,8 @@ pub(crate) fn running_subagents_rc(host: &dyn SubagentsHost, id: &str) -> Rc<[Ru
                 } else {
                     0
                 };
-                if now_started != r.started {
+                let now_idle = !running_set.contains(r.session.as_str());
+                if now_started != r.started || now_idle != r.idle {
                     return None;
                 }
             }
@@ -440,7 +439,7 @@ pub(crate) fn running_subagents_rc(host: &dyn SubagentsHost, id: &str) -> Rc<[Ru
         }
     }
     let mut below: Vec<&str> = running_set.iter().map(String::as_str).collect();
-    below.extend(jobs::running(host).flat_map(|j| ancestors(host, j.owner()).take(32)));
+    below.extend(jobs::running(host).map(|job| job.owner()));
     below.sort_unstable();
     below.dedup();
     below.retain(|r| *r != id && descends(host, r, id));
@@ -451,9 +450,20 @@ pub(crate) fn running_subagents_rc(host: &dyn SubagentsHost, id: &str) -> Rc<[Ru
         }
         return empty;
     }
+    // 保留仍有子任务在运行的空闲父节点。
+    let active = below.len();
+    for i in 0..active {
+        let session = below[i];
+        below.extend(ancestors(host, session).skip(1).take_while(|a| *a != id));
+    }
+    let nested = below.len() > active;
+    if nested {
+        below.sort_unstable();
+        below.dedup();
+    }
     ensure_subagent_calls_rest_hook();
     let calls = SUBAGENT_CALLS.with_borrow_mut(|c| c.scan(host, id, |c| c.mi, scan_subagent_calls));
-    let mut pairs: Vec<(Running, Option<i64>)> = below
+    let mut pairs: Vec<TimedRow<'_>> = below
         .into_iter()
         .map(|r| {
             let info = host.session_info(r);
@@ -466,18 +476,48 @@ pub(crate) fn running_subagents_rc(host: &dyn SubagentsHost, id: &str) -> Rc<[Ru
             let label = call
                 .map(|c| c.title.clone())
                 .filter(|l| !l.is_empty())
-                .or(info.map(|i| i.title.to_string()))
+                .or_else(|| info.map(|i| i.title.to_string()))
                 .unwrap_or_else(|| r.to_owned());
             let call_ran = call.and_then(|c| c.ran);
             let started = if info.is_some_and(|i| i.created > 0) { host.run_started(r, call_ran) } else { 0 };
-            (Running { session: r.to_owned(), agent: agent.to_owned(), label, started }, call_ran)
+            let idle = !running_set.contains(r);
+            (r, Running { session: r.to_owned(), agent: agent.to_owned(), label, started, depth: 0, idle, rails: 0 }, call_ran)
         })
         .collect();
-    pairs.sort_by(|(a, _), (b, _)| (a.started, &a.session).cmp(&(b.started, &b.session)));
-    let (items, call_rans): (Vec<Running>, Vec<Option<i64>>) = pairs.into_iter().unzip();
+    pairs.sort_unstable_by_key(|(session, item, _)| (item.started, *session));
+    if nested {
+        let mut children = FxHashMap::default();
+        for row in pairs.drain(..) {
+            let parent = host.session_info(row.0).and_then(|i| i.parent.as_deref()).unwrap_or(id);
+            children.entry(parent).or_insert_with(Vec::new).push(row);
+        }
+        append_children(&mut children, id, 0, 0, &mut pairs);
+    }
+    let (items, call_rans): (Vec<Running>, Vec<Option<i64>>) = pairs.into_iter().map(|(_, item, ran)| (item, ran)).unzip();
     let out: Rc<[Running]> = Rc::from(items);
     if let Some(key) = cache_key {
         store_running_cache(scope_key, key, Rc::clone(&out), call_rans.into_boxed_slice(), tick);
     }
     out
+}
+
+type TimedRow<'a> = (&'a str, Running, Option<i64>);
+
+// 仅在缓存失效时排好层级和连接线，滚动时直接取可见行。
+fn append_children<'a>(
+    children: &mut FxHashMap<&str, Vec<TimedRow<'a>>>,
+    parent: &str,
+    depth: u8,
+    rails: u32,
+    out: &mut Vec<TimedRow<'a>>,
+) {
+    let Some(rows) = children.remove(parent) else { return };
+    let count = rows.len();
+    for (i, (session, mut item, ran)) in rows.into_iter().enumerate() {
+        let next = if depth > 0 && i + 1 < count { rails | (1 << (depth - 1)) } else { rails };
+        item.depth = depth;
+        item.rails = next;
+        out.push((session, item, ran));
+        append_children(children, session, depth + 1, next, out);
+    }
 }

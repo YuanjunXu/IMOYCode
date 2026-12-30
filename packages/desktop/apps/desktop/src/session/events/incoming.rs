@@ -473,6 +473,7 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             }
             let had_gap = s.transcript_edits.has_unhealed_gap(&session);
             let has_inbox = Tracked::untracked(&s.inboxes).contains_key(&session);
+            let last_id = opencode_kit::model::Message::last_non_empty_id(&messages).map(str::to_owned);
             let echoes = &mut s.composer_ext.attach.echoes;
             let (first, delivered) = s.transcript_edits.edit_or_insert_with_gap(&mut s.transcripts, &session, |t, first, gapped| {
                 let before_reconcile = t.messages.len();
@@ -491,6 +492,8 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
                 ((dirty != usize::MAX).then_some(dirty), (first, delivered))
             });
             s.transcript_edits.clear_gap_anchor(&session);
+            let t = Tracked::untracked(&s.transcripts).get(&session);
+            s.transcript_edits.note_page_anchor(&session, last_id.as_deref(), t, false);
             if Tracked::untracked(&s.queue.starts).has_promoted_rollback(&session) && s.has_server_turn(&session) { s.confirm_start_turn(&session); }
             crate::subagents::marks::note_transcript(s, &session);
             reconnect::page_in(s, &session);
@@ -501,7 +504,11 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
                 // Guarantee 8: the first load or post-gap resync of the open session lands settled,
                 // nothing grows or drips in. One read up from its end stays where it is.
                 session_view::line_reveal::settle(s, tx);
-                session_view::jump::settle(s, tx);
+                if first || cold {
+                    session_view::jump::settle(s, tx);
+                } else {
+                    session_view::jump::settle_in_place(s, tx);
+                }
             }
         }
         Incoming::LookupMissing(id) => {
@@ -699,7 +706,7 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
         Incoming::Projects(mut projects) => {
             s.stops.active_sync.projects_landed();
             reconnect::sync_current_retry_wakes(s, tx);
-            crate::projects::catalog::filter(s, &mut projects);
+            let aliases = crate::projects::catalog::filter(s, &mut projects);
             crate::projects::preserve_project_activity(Tracked::untracked(&s.projects), &mut projects);
             let latest: HashMap<&str, i64> = Tracked::untracked(&s.sessions).iter().fold(HashMap::new(), |mut m, info| {
                 let e = m.entry(info.project.as_str()).or_insert(0);
@@ -709,13 +716,16 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             let key = |p: &Project| latest.get(p.id.as_str()).copied().unwrap_or(0).max(p.active);
             projects.sort_by(|a, b| crate::projects::cmp_projects_at(a, key(a), b, key(b)));
             if resync::projects_eq(Tracked::untracked(&s.projects), &projects) {
+                if !aliases.is_empty() {
+                    crate::projects::catalog::restore_membership(s, true, aliases);
+                }
                 if !projects.is_empty() { opencode_ui::drop_off_ui(projects); }
                 return link_changed;
             }
             s.session_search.invalidate();
             tx.animated();
             let old = std::mem::replace(&mut *s.projects, projects);
-            crate::projects::catalog::restore_membership(s, true);
+            crate::projects::catalog::restore_membership(s, true, aliases);
             if !old.is_empty() { opencode_ui::drop_off_ui(old); }
         }
         Incoming::DefaultDirectory(seq, directory) => { let empty = directory.is_empty(); crate::start_location::answered(s, seq, directory); if empty { return false; } }

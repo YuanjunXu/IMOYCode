@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::{Prompt, Server, list, message_id};
 use crate::async_task::BoxFuture;
-use crate::wire_error::WireError;
+use crate::wire_error::{WireError, WireKind};
 
 /// How far a rewrite got (`MutationProgress` and the `mutation.*` events).
 #[derive(Clone, Debug, PartialEq)]
@@ -253,6 +253,19 @@ impl Server {
             drop(path);
             page_has_stub_id(page, id)
         })
+    }
+
+    /// 取消接口总是返回 204，需再确认消息没有送达。
+    pub async fn unqueue(&self, session: &str, item: &str) -> Result<(), WireError> {
+        self.cancel_inbox(session, item).await?;
+        match self.read_media_refs(&format!("/api/session/{session}/message/{item}")).await {
+            Err(e) if matches!(&e.kind, WireKind::Status { status: 404, tag: Some(t), .. } if t == "MessageNotFoundError") => return Ok(()),
+            Err(e) => return Err(e),
+            Ok(_) => {}
+        }
+        let message = Some("It was already sent".to_owned());
+        let kind = WireKind::Status { status: 409, tag: Some("Session.InboxConflictError".to_owned()), message };
+        Err(WireError::new("DELETE", &format!("/api/session/{session}/inbox/{item}"), kind))
     }
 
     /// Admits `body` under `id` (`data.session.prompt`).
@@ -589,30 +602,33 @@ pub fn is_composer_file(file: &Value) -> bool {
     file["mime"].as_str().is_some_and(crate::model::Attachment::is_inline_media)
 }
 
-/// The text the queue shows and an edit loads (`queuedPromptText`).
-pub fn queued_text(payload: &Value) -> String {
-    match payload["metadata"]["displayText"].as_str().filter(|t| !t.is_empty()) {
-        Some(t) => t.to_owned(),
-        None => payload["text"].as_str().unwrap_or_default().to_owned(),
-    }
-}
-
 fn listed<'a>(v: &'a Value, key: &str) -> &'a [Value] {
     v[key].as_array().map_or(&[], Vec::as_slice)
 }
 
-/// The admission that replaces a queued prompt with what the composer holds (`editedPromptInput`,
-/// `queue.ts:524-608`). Removed attachments drop and added ones join; stored mentions and context
-/// files the composer can't show stay while their mention text does, and the comment notes
-/// appended to the original's model-visible text survive.
+/// 编辑后的内容接管批注，旧版消息保留附加说明。
 pub fn edited_admission(_session: &str, payload: &Value, prompt: &Prompt) -> Value {
     let request = prompt.body();
     let text = prompt.display_text.clone().unwrap_or_else(|| prompt.text.clone());
-    let display = queued_text(payload);
     let original = payload["text"].as_str().unwrap_or_default();
-    let notes = if !display.is_empty() && original.starts_with(&display) { &original[display.len()..] } else { "" };
+    let display = payload["metadata"]["displayText"].as_str().unwrap_or_default();
+    let commented = (payload["metadata"]["displayText"].is_string() && payload["metadata"]["comments"].is_array())
+        || !prompt.comments.is_empty();
+    let notes = if commented {
+        ""
+    } else if !display.is_empty() && original.starts_with(display) {
+        &original[display.len()..]
+    } else {
+        ""
+    };
     let mention = |m: &Value| -> Option<Value> {
         let t = m["text"].as_str()?;
+        if let (Some(a), Some(b)) = (m["start"].as_u64(), m["end"].as_u64())
+            && let (Some(a), Some(b)) = (crate::mention::utf16_to_byte(&text, a as usize), crate::mention::utf16_to_byte(&text, b as usize))
+            && text.get(a..b) == Some(t)
+        {
+            return Some(m.clone());
+        }
         let at = text.find(t)?;
         let start = text[..at].encode_utf16().count();
         Some(json!({ "text": t, "start": start, "end": start + t.encode_utf16().count() }))
@@ -659,9 +675,16 @@ pub fn edited_admission(_session: &str, payload: &Value, prompt: &Prompt) -> Val
         }))
         .collect();
     let mut metadata = payload["metadata"].as_object().cloned().unwrap_or_else(Map::new);
-    // Presentation metadata reads only with a comments list; when the editor showed the notes as
-    // text, the edit owns them and the comments go.
-    metadata.insert("comments".into(), if notes.is_empty() { json!([]) } else { payload["metadata"]["comments"].clone() });
+    metadata.insert(
+        "comments".into(),
+        if commented {
+            Value::Array(prompt.comments.iter().map(crate::quote::PromptComment::json).collect())
+        } else if notes.is_empty() {
+            json!([])
+        } else {
+            payload["metadata"]["comments"].clone()
+        },
+    );
     metadata.insert("displayText".into(), text.clone().into());
     metadata.insert("attachments".into(), prompt.attachments.iter().map(crate::prompt::PathAttachment::json).collect());
     // `sessionID` is passed in the URL path only (`packages/protocol/src/groups/session.ts`).

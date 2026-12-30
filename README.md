@@ -13,7 +13,7 @@ IMOY 提供 Windows 桌面端、命令行和终端界面。你可以在桌面端
 
 - **使用 IMOY**：在 [GitHub Releases](https://github.com/YuanjunXu/IMOYCode/releases) 查看正式版。若尚无正式版，可手动安装 [dist/](dist/) 中的本地构建包。此包不参与自动更新。
 - **参与开发**：默认分支 `dev` 用于日常开发，`main` 用于稳定版本。请从 `dev` 创建分支并向 `dev` 提交 PR。详见[贡献指南](CONTRIBUTING.md)和[开发计划](ROADMAP.md)。
-- **引擎与许可**：IMOY 基于 [OpenCode](https://github.com/anomalyco/opencode) `v2.6.7` 开发，产品版本为 `0.1.0`，引擎独立升级。IMOY 代码采用 [MIT 许可](LICENSE)，保留[上游许可与版权声明](engine/LICENSE)。第三方资源遵循各自的许可。
+- **引擎与许可**　IMOY 基于 [OpenCode v2.7.0](https://github.com/anomalyco/opencode/tree/0bca64a044e2313bc4120aabb9b7eef995dcee1c) 开发，产品版本为 `0.1.0`，引擎独立升级。IMOY 代码采用 [MIT 许可](LICENSE)，保留[上游许可与版权声明](engine/LICENSE)。第三方资源遵循各自的许可。
 
 日常开发和构建直接使用本仓库的源码。查看上游变化和更新引擎需要上游 Git 仓库。
 
@@ -53,7 +53,7 @@ IMOY 提供 Windows 桌面端、命令行和终端界面。你可以在桌面端
 
 [dist 目录](dist/) 中的 Windows x64 本地安装包由 Git LFS 管理，克隆仓库后可运行 `git lfs pull --include="dist/IMOY-*-windows-x64-setup.exe"` 获取完整文件。
 
-在 Windows x64 上运行 `.\bun.ps1 run package:win64`，生成 `dist/IMOY-<版本>-windows-x64-setup.exe`。安装包使用本项目的 CLI，默认包含 CEF 浏览器引擎。此命令不签名，也不单独发布 CLI 或 Web 端。
+在 Windows x64 上运行 `.\bun.ps1 run package:win64`，生成 `dist/IMOY-<版本>-windows-x64-setup.exe`。安装包使用本项目的 CLI，默认包含 CEF 浏览器引擎。首次构建需要联网获取[持久化终端](#持久化终端)的编译依赖。此命令不签名，也不单独发布 CLI 或 Web 端。
 
 安装程序仅为当前用户安装。点击「更改目录」可选择空文件夹。选中已有其他文件的父目录时，安装程序会在其中使用 `IMOY` 子目录，安装前会显示最终路径。
 
@@ -145,13 +145,41 @@ cargo run --locked -p opencode-storage --bin imoy-restore
 
 产品环境变量使用 `IMOY_*`。服务商的密钥名、协议字段和 `@opencode/*` 包名沿用上游约定。CLI 更新地址暂时留空，不自动检查或安装更新。连接 WSL 和 SSH 主机需在目标环境预装 `imoy`。
 
+### 实验功能
+
+旁支对话和动态工具更新默认关闭，开发版也一样。`all_flags` 和 `IMOY_FLAGS=all` 不会打开这两项。可以在桌面端「设置 → 实验」或 TUI 开发工具栏的「Experiments」中分别切换。界面修改会保存到所连接服务的全局配置并重新加载服务。项目配置可以单独覆盖其中一项，显式指定的 `IMOY_FLAGS` 优先级最高。
+
+也可以在全局或项目的 `imoy.json`、`imoy.jsonc` 中按需合并以下配置。只开启一项时只需写入对应的键。
+
+```json
+{
+  "experimental": {
+    "side_threads": true,
+    "tool_updates": true
+  }
+}
+```
+
+**旁支对话**
+
+- 在已有消息的会话中提交 `/btw 问题` 或 `/side 问题`，即可带着当前上下文单独追问。
+- 单独提交 `/btw` 查看该会话的旁支历史。桌面端若第一次回车只补全了命令，再按一次回车即可。
+- 旁支不能使用编辑工具，只能调用 `explore` 子代理，Shell 沿用会话权限。向主会话交接时，每次都需要确认。批准后，旁支中的用户提问与交接建议会一起排入主会话。
+- 关闭功能后仍保留历史，重新开启即可查看。关闭期间或连接不支持旁支的旧服务时，`/btw 问题` 仍提供原来的一次性回答。
+
+**动态工具更新**
+
+支持的模型会在对话中接收工具列表变化，例如 MCP 工具的新增、替换或移除，尽量复用提示缓存。模型或协议不支持相应变化时，引擎会发送完整的可用工具列表。
+
 ## 编辑器扩展
 
 在仓库根目录运行 `.\bun.ps1 run package:vscode`，首次打包会获取指定版本的 VSCE。使用 VS Code 的“从 VSIX 安装”选取 `extensions/vscode/dist/` 下的安装包。扩展标识为 `imoy.imoy-vscode`。在用户设置中将 `imoy.executablePath` 指向本机 `dist\IMOY\imoy-cli.exe` 的绝对路径，或使用 PATH 中的 `imoy`。操作说明见[扩展文档](extensions/vscode/README.md)。
 
 ## 持久化终端
 
-默认构建继续使用 Core 指定的 `@opencode/pty` 预编译程序。开发守护进程时，按[模块说明](engine/packages/process-daemon/README.md)准备 Rust 1.90.0 和 Zig 0.16.0，在 `engine/packages/process-daemon` 目录执行 `cargo build --locked`。回到根目录后，可在当前 PowerShell 会话中指定本机编译的程序。
+`package:win64` 和 `release:win64` 默认从引擎源码构建持久终端，包含 Windows Ctrl+C 修复。单独验证时运行 `.\bun.ps1 run build:cli --source-pty`。构建使用[模块锁定的工具链](engine/packages/process-daemon/rust-toolchain.toml)和 Zig 0.16.0，首次编译会拉取固定版本的 Ghostty。缺少匹配的 Zig 或需要兼容 MSVC 14.52 时，脚本会下载并校验 Zig 或 MSVC 14.51 头文件，缓存到项目的 `.cache/pty-tools`，不修改系统安装。
+
+日常开发和普通 `build:cli` 继续使用 Core 指定的 `@opencode/pty` 预编译程序。手动构建可按[模块说明](engine/packages/process-daemon/README.md)在 `engine/packages/process-daemon` 目录执行 `cargo build --locked`。回到根目录后，可在当前 PowerShell 会话中指定本机编译的程序。打包时指定 `IMOY_PTY_BIN` 或 `IMOY_SIGNED_HELPERS_DIR` 也会直接使用提供的文件。
 
 ```powershell
 $env:IMOY_PTY_BIN = (Resolve-Path .\engine\packages\process-daemon\target\debug\opencode-pty.exe).Path
@@ -170,7 +198,7 @@ Remove-Item Env:IMOY_PTY_BIN
 | 联网检查最新正式版 | `.\bun.ps1 run upstream:check` |
 | 联网预览开发分支 | `.\bun.ps1 run upstream:check dev` |
 | 离线比较本地最高正式标签或开发分支 | `.\bun.ps1 run upstream:diff` 或 `.\bun.ps1 run upstream:diff dev` |
-| 离线比较指定版本，升级后也能回看 | `.\bun.ps1 run upstream:diff v2.6.7 --from v2.6.6` |
+| 离线比较指定版本，升级后也能回看 | `.\bun.ps1 run upstream:diff v2.7.0 --from v2.6.7` |
 
 默认从[引擎清单](engine/upstream.json)锁定的提交开始比较。`upstream:check` 从上游仓库的 `origin` 获取所需标签或 `origin/dev`，不切换分支。两条命令都支持指定目标标签和 `--from`。离线预览优先读 `origin/dev`，缺少时读本地 `dev`。两端提交相同时只输出提示。
 
@@ -184,7 +212,7 @@ Remove-Item Env:IMOY_PTY_BIN
 
 ```powershell
 .\bun.ps1 run engine:check
-$tag = Read-Host '输入目标 OpenCode 标签，例如 v2.6.7'
+$tag = Read-Host '输入目标 OpenCode 标签，例如 v2.7.0'
 .\bun.ps1 run engine:update $tag --dry-run
 ```
 
@@ -198,6 +226,19 @@ $tag = Read-Host '输入目标 OpenCode 标签，例如 v2.6.7'
 .\bun.ps1 run build:desktop
 ```
 
-同步范围限于清单列出的引擎包、`engine/LICENSE` 和版本清单。`engine/packages/util/src/global.ts` 的原有补丁值仍为 `imoycode`。IMOY 在源码启动和构建时通过 [产品适配层](packages/product/loader.ts) 统一标识，不改写引擎文件。仓库外直接使用源码 SDK 时，先预加载 [preload.ts](packages/product/preload.ts)。校验发现额外改动时会停止。遇到上游新增工作区依赖、根目录依赖版本表或补丁变化，需要单独核对 `package.json`、`patches/` 与 `bun.lock`。产品代码和适配层由本仓库独立维护。
+同步范围限于清单列出的引擎包、`engine/LICENSE` 和版本清单。遇到上游新增工作区依赖、根目录依赖版本表或补丁变化，需要单独核对 `package.json`、`patches/` 与 `bun.lock`。仓库外直接使用源码 SDK 时，先预加载 [preload.ts](packages/product/preload.ts)。
+
+### 维护引擎补丁
+
+[引擎清单](engine/upstream.json) 中的 `digest` 对应未经修改的上游文件。`engine:check` 在临时 Git 索引中按 `patches` 的逆序撤销[产品补丁](engine/patches)，再核对摘要。更新时先核对目标上游版本，再按清单顺序应用补丁。未登记的改动、缺失的补丁或冲突均会中止更新。
+
+补丁路径以 `engine/` 为基准。优先读取 `engine/patches/<标签>/<名称>.patch`，缺少该版本的专用文件时使用 `engine/patches/<名称>.patch`。遇到上下文冲突时，保留当前版本的补丁，在目标版本目录中调整冲突项并重新预演。修改配置结构后运行 `client:generate --check` 核对生成客户端。
+
+| 补丁 | 作用 |
+| --- | --- |
+| `data-root` | 保留原有目录标识，由[产品适配层](packages/product/loader.ts)在源码启动和构建时映射至 IMOY 数据目录。 |
+| `home-memory` | 保留长期记忆的配置写入、清除及生成接口。 |
+| `flags` | 保留 `home_memory`，向客户端提供默认关闭的 `side_threads` 和 `tool_updates` 及其配置写入接口。旁支向主会话交接需逐次确认。 |
+| `service-engine` | 本机服务注册时单独记录引擎标签。桌面端和 TUI 启动托管服务时同时核对产品版本和引擎标签，沿用 `service-local.json` 和 `imoy-local.db`。 |
 
 上游版权及许可见 [LICENSE](LICENSE) 和 [engine/LICENSE](engine/LICENSE)。

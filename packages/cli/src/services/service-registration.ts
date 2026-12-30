@@ -5,7 +5,8 @@ import path from "node:path"
 import { Duration, Effect, FileSystem, Schedule, Schema } from "effect"
 import { HttpServer } from "effect/http"
 import { NetAddress } from "effect/net"
-import { IMOY_VERSION } from "../version"
+import { IMOY_ENGINE, IMOY_VERSION } from "../version"
+import { diagnosticUrl } from "../util/diagnostics"
 
 const infoJson = Schema.fromJsonString(Service.Info)
 const encodeInfo = Schema.encodeEffect(infoJson)
@@ -25,6 +26,7 @@ export const register = Effect.fnUntraced(function* (options: {
   const info = {
     id: options.id,
     version: IMOY_VERSION,
+    engine: IMOY_ENGINE,
     url: HttpServer.formatAddress(options.address),
     pid: process.pid,
     password: options.password,
@@ -34,6 +36,7 @@ export const register = Effect.fnUntraced(function* (options: {
   const owns = (found: Info) =>
     found.id === info.id &&
     found.version === info.version &&
+    found.engine === info.engine &&
     found.url === info.url &&
     found.pid === info.pid &&
     found.password === info.password
@@ -48,7 +51,6 @@ export const register = Effect.fnUntraced(function* (options: {
   yield* current.pipe(
     Effect.catchCause((cause) =>
       Effect.logWarning("managed service registration check failed; shutting down", {
-        cause,
         serviceID: options.id,
         servicePID: process.pid,
         registration: options.file,
@@ -64,7 +66,7 @@ export const register = Effect.fnUntraced(function* (options: {
             observedServiceID: found.id,
             observedServicePID: found.pid,
             observedVersion: found.version,
-            observedURL: found.url,
+            observedURL: diagnosticUrl(found.url),
           }),
     ),
     Effect.filterOrFail(owns),

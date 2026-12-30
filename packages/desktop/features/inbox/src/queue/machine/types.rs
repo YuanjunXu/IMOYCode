@@ -1,7 +1,6 @@
 //! Data types for the per-session prompt queue state machine (`queue-machine.ts`).
 
-use opencode_kit::client::PathAttachment;
-use opencode_kit::model::{Attachment, Delivery};
+use opencode_kit::model::Delivery;
 use opencode_kit::wire_error::WireError;
 use rune::machine::Attempt;
 
@@ -18,8 +17,9 @@ pub const UNDO_DOUBT_SECS: f64 = 60.0;
 
 /// Preimage and inbox mutation revision recorded strictly after an attempt's optimistic write is
 /// admitted, so failure or timeout restores only that attempt's still-current pose.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum AdmittedPose {
+    Removal(std::sync::Arc<super::super::Removed>),
     Delivery {
         id: String,
         previous: Delivery,
@@ -63,6 +63,12 @@ pub enum ReorderKind {
     First { id: String, after: Vec<String> },
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CancelReceipt {
+    Waiting,
+    Confirmed,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Operation {
     /// A queued prompt steers now (Send once the turn stopped).
@@ -70,7 +76,7 @@ pub enum Operation {
     /// A queued prompt goes.
     Remove { id: String },
     /// A queued prompt comes back to the composer, after what's typed there.
-    Undo { id: String, text: String, files: Vec<Attachment> },
+    Undo { id: String, draft: Box<Draft>, receipt: CancelReceipt },
     /// A pending steer moves to the queue (its menu's Move to queue).
     Requeue { id: String },
     /// A pending steer goes (its menu's Delete).
@@ -215,8 +221,7 @@ pub enum Stage {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Undone {
     pub id: String,
-    pub(super) text: String,
-    pub(super) files: Vec<Attachment>,
+    pub(super) draft: Box<Draft>,
     pub(super) expiry: f64,
 }
 
@@ -224,6 +229,7 @@ pub enum Event {
     /// The server's queued prompts, in order (`inbox.synced`); `delivered`: the doubted undo's
     /// prompt reached the transcript; `show`: a prompt the server just confirmed queued.
     Synced { ids: Vec<String>, delivered: bool, show: Option<String> },
+    UndoCancelled { id: String },
     EditStart { id: String, reverted: bool, draft: Draft, loaded: Draft },
     EditPark { draft: Draft },
     EditResume { stash: Draft },
@@ -236,7 +242,7 @@ pub enum Event {
     /// Steer the first queued prompt (`steer-first.requested`, `#63111`), only when idle.
     SteerFirstRequested { now: f64 },
     Requested { operation: Operation, now: f64 },
-    UndoRequested { id: String, text: String, files: Vec<Attachment>, shell: bool, now: f64 },
+    UndoRequested { id: String, draft: Draft, shell: bool, now: f64 },
     Moved { attempt: Attempt, moved: Vec<(String, String)> },
     Admitted { attempt: Attempt },
     /// Target item already satisfied or gone when a deferred operation reached `Run`.
@@ -271,9 +277,10 @@ pub enum Effect {
     /// that prompt joins it (`edited` when the session was parked).
     Restore(Box<RestoreEdit>),
     /// Words join what the composer holds: an undone prompt's, or a failed edit's.
-    Merge { text: String, files: Vec<Attachment>, paths: Vec<PathAttachment> },
+    Merge(Draft),
     /// Restores an admitted optimistic pose strictly before advancing to the next pending operation.
     Rollback(AdmittedPose),
+    OfferUndo(std::sync::Arc<super::super::Removed>),
     Run { attempt: Attempt, operation: Operation },
     /// Stops the change at its next step; a request already sent still finishes.
     Abort { attempt: Attempt },

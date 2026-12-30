@@ -1,7 +1,10 @@
-import { createMemo, createSignal } from "solid-js"
+import { createMemo, createSignal, onMount } from "solid-js"
 import type { ConfigFlag } from "@opencode/schema/config/flag"
 import { useConfig, useNewDesigns } from "../config"
 import { flagEnabled, flagState } from "../config/flag"
+import { useClient } from "../context/client"
+import { useData } from "../context/data"
+import { useLocation } from "../context/location"
 import { useTuiApp } from "../context/runtime"
 import { DIALOG_LIST_INSET } from "../ui/dialog"
 import { DialogSelect } from "../ui/dialog-select"
@@ -9,17 +12,10 @@ import { useTheme } from "../context/theme"
 import { useToast } from "../ui/toast"
 
 type Experiment = {
-  id: string
   title: string
   description: string
-  /** Whether the experiment is on when the config does not set it. */
   default?: boolean
-  /**
-   * The feature flag the entry switches, whose id is its key in the TUI config. A flag is on by default in local and
-   * dev builds, so the entry shows its resolved value rather than only the config's.
-   */
-  flag?: ConfigFlag.Key
-}
+} & ({ id: "side_threads" | "tool_updates"; server: true } | { id: string; server?: false; flag?: ConfigFlag.Key })
 
 // In-flight features anyone can opt into. Each entry is temporary: an
 // experiment either graduates (delete the entry, make the behavior
@@ -57,49 +53,104 @@ export const experiments: Experiment[] = [
     description: "Inline video, a fullscreen media viewer and picture-in-picture",
     flag: "rich_media",
   },
+  {
+    id: "side_threads",
+    title: "Side threads",
+    description: "Ask follow-ups with /btw or /side. Changes reload the server. 旁支对话",
+    server: true,
+  },
+  {
+    id: "tool_updates",
+    title: "Dynamic tool updates",
+    description: "Send tool changes in place on supported models. Changes reload the server. 动态工具更新",
+    server: true,
+  },
 ]
 
 export function DialogExperiments() {
   const config = useConfig()
   const app = useTuiApp()
+  const client = useClient()
+  const data = useData()
+  const location = useLocation()
   const newDesigns = useNewDesigns()
   const theme = useTheme()
   const toast = useToast()
   const [selected, setSelected] = createSignal<Experiment>()
   const [saving, setSaving] = createSignal(false)
 
-  const enabled = (experiment: Experiment) =>
-    experiment.flag
+  onMount(() => {
+    void data.location.flags.sync(location.ref).catch(toast.error)
+  })
+
+  const enabled = (experiment: Experiment) => {
+    if (experiment.server) return data.location.flags.list(location.ref)?.[experiment.id]
+    return experiment.flag
       ? flagEnabled(experiment.flag, config.data.experimental, app.channel)
       : (config.data.experimental?.[experiment.id] ?? experiment.default ?? false) === true
+  }
 
   const options = createMemo(() =>
-    experiments.map((experiment) => ({
-      title: experiment.title,
-      searchText: experiment.description,
-      footer: enabled(experiment) ? "on" : "off",
-      value: experiment,
-    })),
+    experiments.flatMap((experiment) => {
+      const value = enabled(experiment)
+      if (value === undefined) return []
+      return [
+        {
+          title: experiment.title,
+          searchText: experiment.description,
+          footer: value ? "on" : "off",
+          value: experiment,
+        },
+      ]
+    }),
   )
 
   // All experiments are booleans, so either direction toggles.
   async function change(experiment = selected()) {
     if (saving()) return
     if (!experiment) return
-    if (experiment.flag && flagState(experiment.flag, config.data.experimental, app.channel).source === "env")
+    const current = enabled(experiment)
+    if (current === undefined) return
+    if (
+      !experiment.server &&
+      experiment.flag &&
+      flagState(experiment.flag, config.data.experimental, app.channel).source === "env"
+    )
       return toast.show({
         message: `IMOY_FLAGS sets ${experiment.title}, so this setting cannot change it`,
         variant: "warning",
       })
-    const next = !enabled(experiment)
+    const next = !current
     setSaving(true)
-    await config
-      .update((draft) => {
+    try {
+      if (experiment.server) {
+        const api = client.api
+        const ref = location.ref
+        await api.experimental.config.update({ experimental: { [experiment.id]: next } })
+        await api.location.reload()
+        data.location.flags.invalidate(ref)
+        await data.location.flags.sync(ref)
+        const actual = data.location.flags.list(ref)?.[experiment.id]
+        if (actual !== next) {
+          toast.show({
+            message:
+              actual === undefined
+                ? `Could not verify ${experiment.title} after reload`
+                : `IMOY_FLAGS or project configuration overrides ${experiment.title}`,
+            variant: "warning",
+          })
+        }
+        return
+      }
+      await config.update((draft) => {
         if (!draft.experimental || typeof draft.experimental !== "object") draft.experimental = {}
         draft.experimental[experiment.id] = next
       })
-      .catch(toast.error)
-      .finally(() => setSaving(false))
+    } catch (error) {
+      toast.error(error)
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (

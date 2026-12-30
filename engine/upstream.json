@@ -1,7 +1,7 @@
 {
   "repository": "https://github.com/anomalyco/opencode",
-  "tag": "v2.6.7",
-  "commit": "e78283a2217c8c7501c5b45a4687ab1781f8e8c2",
+  "tag": "v2.7.0",
+  "commit": "0bca64a044e2313bc4120aabb9b7eef995dcee1c",
   "packages": [
     "ai",
     "client",
@@ -19,5 +19,11 @@
     "simulation",
     "util"
   ],
-  "digest": "c90d2ec8668e8e309fee23d68a621993cea49387f321921a4a54b5558f0df253"
+  "patches": [
+    "data-root",
+    "home-memory",
+    "flags",
+    "service-engine"
+  ],
+  "digest": "ffb3e430e347930d54a4074f8f1eed2aa6bc128873c554c07f7ca8610ade3442"
 }

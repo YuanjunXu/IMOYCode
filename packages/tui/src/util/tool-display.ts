@@ -137,6 +137,15 @@ export function toolDisplayMetadata(state: unknown): Record<string, unknown> {
   return state.metadata as Record<string, unknown>
 }
 
+export function subagentSessionID(state: SessionMessageAssistantTool["state"]) {
+  const metadata = toolDisplayMetadata(state)
+  if (typeof metadata.sessionID === "string") return metadata.sessionID
+  if (typeof metadata.sessionId === "string") return metadata.sessionId
+  // 续跑失败时，入参可能指向其他会话。
+  if (state.status === "error" || typeof state.input === "string") return
+  if (typeof state.input.sessionID === "string") return state.input.sessionID
+}
+
 export function toolDisplayContent(state: SessionMessageAssistantTool["state"]) {
   if (state.status === "streaming" || state.status === "running") return []
   return state.content ?? []

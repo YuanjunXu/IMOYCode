@@ -83,11 +83,7 @@ pub fn parse_inbox_item(v: &Value) -> Option<InboxItem> {
     }
     let delivery = Delivery::parse(&item["delivery"])?;
     let id = s(id);
-    {
-        let mut store = inbox_payload_store().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        store.insert(id.clone(), payload.clone());
-        INBOX_PAYLOAD_COUNT.store(store.len(), Ordering::Release);
-    }
+    set_inbox_payload(&id, payload.clone());
     let (files, mentions) = attachment::parse_user_attachments(&payload["files"]);
     // The local echo can already be in the transcript when the prompt is delivered.
     if !mentions.is_empty() {
@@ -136,6 +132,16 @@ pub fn inbox_payload(id: &str) -> Option<Value> {
         return None;
     }
     inbox_payload_store().lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(id).cloned()
+}
+
+/// 暂存排队中的原始请求，供编辑和恢复时复用。
+pub fn set_inbox_payload(id: &str, payload: Value) {
+    if id.is_empty() {
+        return;
+    }
+    let mut store = inbox_payload_store().lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    store.insert(id.to_owned(), payload);
+    INBOX_PAYLOAD_COUNT.store(store.len(), Ordering::Release);
 }
 
 /// Drops the raw admission payload once a queued/steered prompt is delivered to the transcript:

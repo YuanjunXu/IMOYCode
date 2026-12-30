@@ -390,6 +390,9 @@ impl ComposerHost for App {
     ) -> Option<session_view::composer::attachments::PasteOutcome> {
         Some(self.stage_pasted_image(mime, ext, bytes))
     }
+    fn composer_stage_pasted_text(&mut self, text: &str) -> session_view::composer::attachments::PasteOutcome {
+        self.stage_pasted_text(text)
+    }
     fn composer_paste_rejected(&mut self, title: &str, description: &str) {
         crate::status_toast::fail(self, title, description);
     }
@@ -490,6 +493,9 @@ impl ComposerHost for App {
     #[cfg(not(target_arch = "wasm32"))]
     fn composer_request_paste(&mut self, tx: &mut Tx) {
         crate::type_to_compose::request_paste_menu(self, tx);
+    }
+    fn composer_request_paste_plain(&mut self, tx: &mut Tx) {
+        crate::type_to_compose::request_paste_plain(self, false, tx);
     }
     fn composer_pick_attachment(&mut self, tx: &mut Tx) {
         self.pick_attachment(tx);

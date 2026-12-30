@@ -16,7 +16,8 @@ export function request<A>(run: (signal: AbortSignal) => Promise<A>) {
 }
 
 export const loadIntegrations = Effect.fn("cli.auth.integrations")(function* (client: OpenCodeClient) {
-  yield* waitForPlugins(client, location.directory)
+  // 插件加载超时时仍允许使用已有登录方式。
+  yield* waitForPlugins(client, location.directory).pipe(Effect.ignore)
   return yield* request((signal) => client.integration.list({ location }, { signal })).pipe(
     Effect.map((response) =>
       response.data.toSorted((a, b) => Number(b.id === "opencode-go") - Number(a.id === "opencode-go")),

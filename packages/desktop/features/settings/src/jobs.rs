@@ -683,6 +683,7 @@ pub fn apply_reply(host: &mut dyn SettingsHost, reply: SettingsReply, tx: &mut T
                         match flag {
                             ServerFlag::McpApps => t!("rune.settings.experimental.row.mcpApps.overridden"),
                             ServerFlag::HomeMemory => t!("rune.settings.experimental.row.homeMemory.overridden"),
+                            ServerFlag::SideThreads | ServerFlag::ToolUpdates => t!("rune.settings.experimental.overridden"),
                         }.into(),
                     );
                 }

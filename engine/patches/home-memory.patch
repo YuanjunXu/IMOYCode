@@ -1,0 +1,145 @@
+diff --git a/packages/client/src/effect/api/api.ts b/packages/client/src/effect/api/api.ts
+index 9c10f289ae..3c30b9168f 100644
+--- a/packages/client/src/effect/api/api.ts
++++ b/packages/client/src/effect/api/api.ts
+@@ -3342,7 +3342,9 @@ export interface ConfigApi<E = never> {
+ export type ExperimentalConfigUpdateInput = {
+   readonly shell?: string | null | undefined
+   readonly agents?: { readonly [x: string]: { readonly model?: string | null | undefined } } | undefined
+-  readonly experimental?: { readonly mcp_apps?: boolean | null | undefined } | undefined
++  readonly experimental?:
++    | { readonly home_memory?: boolean | null | undefined; readonly mcp_apps?: boolean | null | undefined }
++    | undefined
+ }
+ export type ExperimentalConfigUpdateOutput = void
+ export type ExperimentalConfigUpdateOperation<E = never> = (
+diff --git a/packages/client/src/promise/generated/types.ts b/packages/client/src/promise/generated/types.ts
+index 0b32b34a77..f4c279f5cb 100644
+--- a/packages/client/src/promise/generated/types.ts
++++ b/packages/client/src/promise/generated/types.ts
+@@ -5901,7 +5901,7 @@ export type ConfigShellsOutput = Array<ConfigShellOption>
+ export type ExperimentalConfigUpdateInput = {
+   readonly shell?: string | null | undefined
+   readonly agents?: { readonly [x: string]: { readonly model?: string | null } } | undefined
+-  readonly experimental?: { readonly mcp_apps?: boolean | null } | undefined
++  readonly experimental?: { readonly home_memory?: boolean | null; readonly mcp_apps?: boolean | null } | undefined
+ }
+ 
+ export type ExperimentalConfigUpdateOutput = void
+diff --git a/packages/core/src/config.ts b/packages/core/src/config.ts
+index 9d934c1b84..8fddb53f8a 100644
+--- a/packages/core/src/config.ts
++++ b/packages/core/src/config.ts
+@@ -654,8 +654,12 @@ function applyPatch(text: string, patch: Patch) {
+         withShell,
+       )
+     : withShell
+-  if (patch.experimental?.mcp_apps === undefined) return withAgents
+-  return editConfigJson(withAgents, ["experimental", "mcp_apps"], patch.experimental.mcp_apps ?? undefined)
++  let updated = withAgents
++  for (const key of ["home_memory", "mcp_apps"] as const) {
++    const value = patch.experimental?.[key]
++    if (value !== undefined) updated = editConfigJson(updated, ["experimental", key], value ?? undefined)
++  }
++  return updated
+ }
+ 
+ function applyAgentModelPatch(text: string, id: string, model: string | null) {
+diff --git a/packages/protocol/openapi.json b/packages/protocol/openapi.json
+index 8749d9838b..0942c7f599 100644
+--- a/packages/protocol/openapi.json
++++ b/packages/protocol/openapi.json
+@@ -22273,6 +22273,16 @@
+           "experimental": {
+             "type": "object",
+             "properties": {
++              "home_memory": {
++                "anyOf": [
++                  {
++                    "type": "boolean"
++                  },
++                  {
++                    "type": "null"
++                  }
++                ]
++              },
+               "mcp_apps": {
+                 "anyOf": [
+                   {
+diff --git a/packages/schema/src/config.ts b/packages/schema/src/config.ts
+index a2408300ca..8fbeee37ce 100644
+--- a/packages/schema/src/config.ts
++++ b/packages/schema/src/config.ts
+@@ -133,6 +133,7 @@ export const Patch = Schema.Struct({
+   shell: Schema.NullOr(Schema.String).pipe(optional),
+   agents: Schema.Record(Schema.NonEmptyString, AgentPatch).pipe(optional),
+   experimental: Schema.Struct({
++    home_memory: Schema.NullOr(Schema.Boolean).pipe(optional),
+     mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
+   }).pipe(optional),
+ }).annotate({ identifier: "Config.Patch" })
+diff --git a/packages/server/test/config.test.ts b/packages/server/test/config.test.ts
+index c02bbef2d4..6209fa199d 100644
+--- a/packages/server/test/config.test.ts
++++ b/packages/server/test/config.test.ts
+@@ -99,7 +99,7 @@ it.live("updates the global shell without replacing unrelated JSONC", () =>
+   }),
+ )
+ 
+-it.live("sets and clears the global mcp_apps flag without replacing unrelated JSONC", () =>
++it.live("sets and clears global memory and MCP flags without replacing unrelated JSONC", () =>
+   Effect.gen(function* () {
+     const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-config-mcp-apps-")))
+     const global = path.join(tmp.path, "global")
+@@ -116,23 +116,45 @@ it.live("sets and clears the global mcp_apps flag without replacing unrelated JS
+       ),
+     )
+     const server = yield* startServer(global)
+-    const patch = (mcp_apps: boolean | null) =>
++    const patch = (experimental: { mcp_apps?: boolean | null; home_memory?: boolean | null }) =>
+       Effect.promise(() =>
+         fetch(new URL("/api/experimental/config", server.base), {
+           method: "PATCH",
+           headers: { ...server.headers, "content-type": "application/json" },
+-          body: JSON.stringify({ experimental: { mcp_apps } }),
++          body: JSON.stringify({ experimental }),
+         }),
+       )
+ 
+-    expect((yield* patch(true)).status).toBe(204)
++    const reloadFlags = () =>
++      Effect.promise(async () => {
++        const reload = await fetch(new URL("/api/location/reload", server.base), {
++          method: "POST",
++          headers: server.headers,
++        })
++        expect(reload.status).toBe(204)
++        const response = await fetch(new URL("/api/experimental/flag", server.base), { headers: server.headers })
++        return response.json()
++      })
++
++    expect((yield* patch({ mcp_apps: true, home_memory: false })).status).toBe(204)
++    expect(yield* reloadFlags()).toMatchObject({ data: { home_memory: false, mcp_apps: true } })
+     expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).toContain("// keep this comment")
+-    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({ subagent_depth: 2, mcp_apps: true })
++    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({
++      subagent_depth: 2,
++      mcp_apps: true,
++      home_memory: false,
++    })
+ 
+-    expect((yield* patch(false)).status).toBe(204)
++    expect((yield* patch({ mcp_apps: false })).status).toBe(204)
+     expect((yield* readConfigDoc(server, config))?.info.experimental?.mcp_apps).toBe(false)
+ 
+-    expect((yield* patch(null)).status).toBe(204)
++    expect((yield* readConfigDoc(server, config))?.info.experimental?.home_memory).toBe(false)
++    expect((yield* patch({ home_memory: true })).status).toBe(204)
++    expect(yield* reloadFlags()).toMatchObject({ data: { home_memory: true, mcp_apps: false } })
++    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({ mcp_apps: false, home_memory: true })
++
++    expect((yield* patch({ mcp_apps: null, home_memory: null })).status).toBe(204)
++    expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).not.toContain("home_memory")
+     expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).not.toContain("mcp_apps")
+     expect((yield* readConfigDoc(server, config))?.info.experimental?.subagent_depth).toBe(2)
+   }),

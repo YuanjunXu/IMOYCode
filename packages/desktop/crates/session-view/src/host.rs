@@ -469,6 +469,12 @@ pub trait TimelineHost: Sized + 'static {
     fn assistive(&self) -> bool {
         true
     }
+    /// Whether a screen reader (rather than a transient UIA/AX probe or inspection tool) is
+    /// active. Gates native timeline and Markdown de-virtualization so idle probes cannot toggle
+    /// windowed blocks and shift a detached reader's scroll position.
+    fn screen_reader(&self) -> bool {
+        self.assistive()
+    }
     /// Whether the host window already wraps this timeline in a root `root_web_area` document
     /// (`anomalyco/rune#11138`), so the timeline exposes `role("feed")` instead of a nested
     /// `role("document")`.
@@ -628,6 +634,15 @@ pub trait TimelineHost: Sized + 'static {
     /// timeline viewport runs under both, and Jump to latest shows past its height from the end.
     /// Rune measures it as the timeline scrolls, so no view reads it. None: the timeline's own.
     fn timeline_frame(&self) -> Option<&'static str> {
+        None
+    }
+    /// Target outer width of the timeline container while a host-driven width transition (not an
+    /// interactive drag) is in flight, in the same logical points as `"timeline-area"`.
+    ///
+    /// Callers invoke this inside `rune::memo` (where `Tracked` reads are paused), so hosts should
+    /// read through `rune::memo::layout_with` (or otherwise invalidate affected rows) when the
+    /// target changes.
+    fn timeline_target_width(&self) -> Option<f32> {
         None
     }
     /// Settings › Preferences › Background activity: where the pills over the composer sit.

@@ -8,7 +8,7 @@ mod view;
 pub use opencode_runtime::composer_mode as mode;
 pub use opencode_ui::prompt_history as history;
 pub use opencode_ui::widgets::{submit_button, submit_ink, submit_surface};
-pub use view::{composer, composer_in, composer_with_region, request_dock};
+pub use view::{Embedded, composer, composer_in, composer_with_region, embedded, request_dock};
 
 use opencode_kit::client::PathAttachment;
 use opencode_kit::model::Attachment;
@@ -128,6 +128,7 @@ mod ops {
             ext: &str,
             bytes: &[u8],
         ) -> Option<attachments::PasteOutcome>;
+        fn composer_stage_pasted_text(&mut self, text: &str) -> attachments::PasteOutcome;
         fn composer_paste_rejected(&mut self, title: &str, description: &str);
         fn composer_paste_files(&mut self, files: &[std::path::PathBuf]) -> bool;
         fn composer_path_attachments(&self) -> &[PathAttachment];
@@ -165,6 +166,9 @@ mod ops {
             bytes: &[u8],
         ) -> Option<attachments::PasteOutcome> {
             <S as ComposerHost>::composer_stage_pasted_image(self, mime, ext, bytes)
+        }
+        fn composer_stage_pasted_text(&mut self, text: &str) -> attachments::PasteOutcome {
+            <S as ComposerHost>::composer_stage_pasted_text(self, text)
         }
         fn composer_paste_rejected(&mut self, title: &str, description: &str) {
             <S as ComposerHost>::composer_paste_rejected(self, title, description);
@@ -504,12 +508,19 @@ pub trait ComposerHost: TimelineHost {
     ) -> Option<attachments::PasteOutcome> {
         None
     }
+    /// 将大段文本暂存为文件，无法暂存时由编辑器决定是否内联。
+    fn composer_stage_pasted_text(&mut self, _text: &str) -> attachments::PasteOutcome {
+        attachments::PasteOutcome::Unhandled
+    }
     /// Surfaces a toast when a pasted image is rejected (size limit, or non-vision host without staging).
     fn composer_paste_rejected(&mut self, _title: &str, _description: &str) {}
     /// Files pasted from the clipboard (Finder's ⌘C); true when the host attached them.
     fn composer_paste_files(&mut self, _files: &[std::path::PathBuf]) -> bool { false }
     /// Reads the clipboard into the composer (used by the native context-menu Paste item).
     fn composer_request_paste(&mut self, tx: &mut Tx) { tx.request_paste(); }
+    fn composer_request_paste_plain(&mut self, tx: &mut Tx) {
+        tx.read_clipboard(|s: &mut Self, content, tx| attachments::paste_plain(s, content.text(), tx));
+    }
     fn composer_pick_attachment(&mut self, _tx: &mut Tx) {}
 
     fn composer_path_attachments(&self) -> &[PathAttachment] { &[] }

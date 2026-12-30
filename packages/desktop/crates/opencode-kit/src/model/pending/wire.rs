@@ -11,31 +11,28 @@ use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use super::{Field, FieldKind, FieldOption, Pending, PermissionAutomation, PermissionInput};
 use crate::json::lenient::{
     DataList, KeyStr, SeqItem, StrictIgnored, StrictLenientBool, StrictLenientString,
-    StrictLenientU64, StrictSeq, StrictStringItem, lenient_arms, strict_drain_map,
-    strict_drain_seq, strict_map,
+    StrictLenientU64, StrictSeq, StrictStringItem, strict_map,
 };
 
-struct NonEmptySeq(bool);
-
-impl<'de> Deserialize<'de> for NonEmptySeq {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> Visitor<'de> for V {
-            lenient_arms!(NonEmptySeq, NonEmptySeq(false));
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<NonEmptySeq, A::Error> {
-                strict_drain_map(map)?;
-                Ok(NonEmptySeq(false))
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<NonEmptySeq, A::Error> {
-                let non_empty = seq.next_element::<StrictIgnored>()?.is_some();
-                if non_empty {
-                    strict_drain_seq(seq)?;
-                }
-                Ok(NonEmptySeq(non_empty))
-            }
-        }
-        d.deserialize_any(V)
+fn api_route(resources: &[String], save: &[String]) -> bool {
+    let ([resource], [rule]) = (resources, save) else { return false };
+    let Some((method, path)) = rule.split_once(" /api/") else { return false };
+    if !matches!(method, "GET" | "POST" | "PATCH" | "PUT" | "DELETE")
+        || !path.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        || !path.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"_/*-".contains(&c))
+    {
+        return false;
     }
+    let mut target = resource.split('/');
+    let mut parts = rule.split('/').peekable();
+    while let Some(part) = parts.next() {
+        let Some(value) = target.next().filter(|s| !s.is_empty()) else { return false };
+        if parts.peek().is_none() && let Some(base) = part.strip_suffix('*') {
+            return base.is_empty() || base == value;
+        }
+        if part != "*" && part != value { return false; }
+    }
+    target.next().is_none()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -111,6 +108,7 @@ strict_map!('de, InputLines, InputLines(None), |map| {
 
 #[derive(Default)]
 struct PermissionMeta {
+    message: Option<String>,
     automation: Option<String>,
     unattended: bool,
     trigger: Option<crate::model::AutomationTrigger>,
@@ -129,6 +127,7 @@ strict_map!('de, PermissionMeta, PermissionMeta::default(), |map| {
     let mut out = PermissionMeta::default();
     while let Some(k) = map.next_key::<KeyStr<'de>>()? {
         match &*k {
+            "message" => out.message = map.next_value::<StrictLenientString>()?.0,
             "automation" => out.automation = map.next_value::<StrictLenientString>()?.0,
             "unattended" => out.unattended = map.next_value::<StrictLenientBool>()?.0 == Some(true),
             "trigger" => out.trigger = crate::model::automation::parse_trigger(&map.next_value::<serde_json::Value>()?),
@@ -166,7 +165,7 @@ strict_map!('de, WirePermission, WirePermission(None), |map| {
     let mut resources = Vec::new();
     let mut message = String::new();
     let mut meta = PermissionMeta::default();
-    let mut can_save = false;
+    let mut save = Vec::new();
 
     while let Some(k) = map.next_key::<KeyStr<'de>>()? {
         match &*k {
@@ -177,7 +176,7 @@ strict_map!('de, WirePermission, WirePermission(None), |map| {
             "resources" => resources = map.next_value::<StrictSeq<StrictStringItem>>()?.0,
             "message" => message = map.next_value::<StrictLenientString>()?.0.unwrap_or_default(),
             "metadata" => meta = map.next_value::<PermissionMeta>()?,
-            "save" => can_save = map.next_value::<NonEmptySeq>()?.0,
+            "save" => save = map.next_value::<StrictSeq<StrictStringItem>>()?.0,
             _ => {
                 map.next_value::<StrictIgnored>()?;
             }
@@ -193,7 +192,16 @@ strict_map!('de, WirePermission, WirePermission(None), |map| {
     if id.is_empty() {
         return Ok(WirePermission(None));
     }
-    let input = if action == "artifact_publish" && !meta.title.is_empty() && !meta.destination.is_empty() {
+    if action == "handoff" {
+        resources = meta.message.into_iter().collect();
+    }
+    let can_save = action != "handoff" && !save.is_empty() && (action != "opencode_api" || api_route(&resources, &save));
+    let input = if action == "opencode_api" {
+        Some(PermissionInput::Api {
+            arguments: meta.input.unwrap_or_default(),
+            routes: if can_save { save } else { Vec::new() },
+        })
+    } else if action == "artifact_publish" && !meta.title.is_empty() && !meta.destination.is_empty() {
         Some(PermissionInput::Publish {
             title: meta.title,
             provider: meta.provider,

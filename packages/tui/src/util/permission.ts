@@ -3,6 +3,14 @@ import { canonicalToolName, finiteNumber, webSearchProviderLabel } from "./tool-
 
 type Dict = Record<string, unknown>
 
+const sessionActions = new Map([
+  ["opencode_session_create", "创建会话"],
+  ["opencode_session_prompt", "向其他会话发送消息"],
+  ["opencode_session_rename", "重命名会话"],
+  ["opencode_session_move", "移动会话"],
+  ["opencode_session_interrupt", "中断会话"],
+])
+
 export type PermissionPresentation = {
   icon: string
   title: string
@@ -28,6 +36,44 @@ export function permissionPresentation(
   const input = normalizeInput(action, source.input)
   const metadata = { ...dict(source.toolMetadata), ...dict(source.metadata) }
   const resources = source.resources.filter((item): item is string => typeof item === "string")
+
+  if (action === "opencode_api") {
+    const request = dict(metadata.input)
+    const method = text(request.method)
+    const path = text(request.url).split(/[?#]/, 1)[0]
+    const target = resources[0] || [method, path].filter(Boolean).join(" ")
+    const directory = text(request.directory)
+    const body = text(request.body)
+    return {
+      icon: "%",
+      title: "访问 IMOY 内部 API",
+      lines: [
+        ...(target ? [`请求　${target}`] : []),
+        ...(directory ? [`目录　${formatPath(directory)}`] : []),
+        ...(body ? [`请求摘要　${preview(body)}`] : []),
+      ],
+    }
+  }
+
+  const sessionAction = sessionActions.get(action)
+  if (sessionAction) {
+    const request = { ...input, ...dict(metadata.input) }
+    const session = text(request.sessionID)
+    const directory = text(request.directory)
+    const title = text(request.title)
+    const message = text(request.text) || text(request.prompt)
+    return {
+      icon: "→",
+      title: sessionAction,
+      lines: [
+        ...(session ? [`会话　${session}`] : []),
+        ...(directory ? [`目录　${formatPath(directory)}`] : []),
+        ...resources.filter((value) => value !== session && value !== directory).map((value) => `目标　${value}`),
+        ...(title ? [`标题　${preview(title)}`] : []),
+        ...(message ? [`消息摘要　${preview(message)}`] : []),
+      ],
+    }
+  }
 
   if (action === "edit") {
     const file = text(input.path) || resources[0] || ""
@@ -128,6 +174,15 @@ export function permissionPresentation(
     }
   }
 
+  if (action === "handoff") {
+    const message = text(metadata.message) || text(input.message)
+    return {
+      icon: "→",
+      title: "Send your side questions and this message to the main session?",
+      lines: message ? message.split("\n") : [],
+    }
+  }
+
   if (action === "artifact_publish") {
     return {
       icon: "↑",
@@ -159,9 +214,36 @@ function wildcardDirectory(value: string) {
   return prefix.replace(/[\\/]+$/, "")
 }
 
-export function permissionAlwaysLines(input: { action: string; save?: ReadonlyArray<string> }): string[] {
+function preview(value: string) {
+  return value.length > 500 ? value.slice(0, 500) + "…" : value
+}
+
+type SaveScope = { action: string; save?: ReadonlyArray<string>; resources?: ReadonlyArray<string> }
+
+export function canSavePermission({ action, save, resources }: SaveScope) {
+  if (!save?.length || action === "handoff") return false
+  if (action !== "opencode_api") return true
+  if (save.length !== 1 || resources?.length !== 1) return false
+  const route = save[0]
+  if (!/^(GET|POST|PATCH|PUT|DELETE) \/api\/[a-z][a-z0-9_/*-]*$/.test(route)) return false
+  const target = resources[0].split("/")
+  const parts = route.split("/")
+  for (const [i, part] of parts.entries()) {
+    if (!target[i]) return false
+    if (i === parts.length - 1 && part.endsWith("*")) return part === "*" || part.slice(0, -1) === target[i]
+    if (part !== "*" && part !== target[i]) return false
+  }
+  return parts.length === target.length
+}
+
+export function permissionAlwaysLines(input: SaveScope): string[] {
   const save = input.save ?? []
+  if (input.action === "opencode_api") {
+    return ["在此项目中始终允许以下 API 路由", ...save.map((item) => `- ${item}`)]
+  }
   if (save.length === 1 && save[0] === "*") {
+    const action = sessionActions.get(input.action)
+    if (action) return [`在此项目中始终允许“${action}”操作。`]
     return [`This will always allow ${input.action} for this project.`]
   }
   return ["This will always allow the following patterns for this project.", ...save.map((item) => `- ${item}`)]

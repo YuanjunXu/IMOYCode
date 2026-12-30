@@ -476,7 +476,7 @@ fn resolve_inner(s: &mut App, here: Option<Here>) -> (Option<String>, Option<u64
 }
 
 pub(crate) fn no_project(s: &App) -> bool {
-    crate::session::meta::flags::server_flag_state(s, crate::servers::runtime::active(s), "no_project") == Some(true)
+    s.kernel.slots.get(&crate::session::meta::flags::FLAGS).supports(crate::servers::runtime::active(s), "no_project")
 }
 
 /// Only substitute scratch for a missing current project. An explicit default directory wins.
@@ -494,6 +494,12 @@ impl App {
     /// A remote server owns its folders. Keep the original draft and its contents until
     /// that server replies, ignoring the reply if the user left or dismissed the picker.
     pub(crate) fn start_scratch(&mut self, action: Scratch, tx: &mut rune::Tx) {
+        if !no_project(self) {
+            if matches!(action, Scratch::New) {
+                self.new_session(tx);
+            }
+            return;
+        }
         cancel_pending_new_session(self);
         if matches!(action, Scratch::Pick) && opencode_kit::path::is_scratch(self.draft_dir()) {
             self.close_project_switcher(true);

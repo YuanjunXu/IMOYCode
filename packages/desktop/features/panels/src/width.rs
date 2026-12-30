@@ -15,7 +15,7 @@ use crate::host::PanelsHost;
 use crate::resize::DragAxis;
 use crate::state::{
     BOTTOM_DEFAULT_H, SPLIT_DEFAULT_RATIO, SessionSideState, all_panels, bottom_open,
-    live_new_tabs, shown_new_tab,
+    live_new_tabs, shown_new_tab, side_open,
 };
 use crate::tabs::{session_pane_tab, session_tab_pane};
 
@@ -355,6 +355,23 @@ pub fn side_width(host: &dyn PanelsHost, zoomed_w: f32) -> f32 {
     }
     let avail = session_row_available(host, zoomed_w);
     (avail - chat_width(host, zoomed_w)).max(0.0)
+}
+
+pub(crate) const TARGET_WIDTH_KEY: &str = "timeline-target-width";
+
+/// 对话面板去掉边框后的宽度，按侧栏和预览面板的目标位置计算。
+pub fn timeline_width(host: &dyn PanelsHost, zoomed_w: f32) -> f32 {
+    let panel = if side_open(host) {
+        chat_width(host, zoomed_w)
+    } else {
+        row_width(zoomed_w, host.sidebar_shown_w())
+    };
+    (panel - 2.0 * opencode_ui::scroller::border_width(1.0)).max(0.0)
+}
+
+pub fn read_target_timeline_width() -> Option<f32> {
+    rune::memo::layout_with(TARGET_WIDTH_KEY, |rect| rect[2])
+        .filter(|w| w.is_finite() && *w > 0.0)
 }
 
 /// The widest a drag takes the chat panel (`panel.max`).

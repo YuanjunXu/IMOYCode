@@ -223,10 +223,10 @@ async function renderSessionTabs(
   }
 }
 
-function admitted(sessionID: string, inboxID: string): OpenCodeEvent {
+function admitted(sessionID: string, inboxID: string, created = Date.now()): OpenCodeEvent {
   return {
     id: `evt_${inboxID}`,
-    created: Date.now(),
+    created,
     type: "session.inbox.enqueued",
     durable: { aggregateID: sessionID, seq: Number(inboxID.replace(/\D/g, "")), version: 1 },
     data: {
@@ -364,6 +364,35 @@ test("loads location metadata when an open session moves", async () => {
   }
 })
 
+test("a side thread shares its main tab and deleting it keeps that tab open", async () => {
+  const setup = await renderSessionTabs("root", { persisted: ["root", "other"] })
+  try {
+    await wait(() => setup.data.session.get("root") !== undefined)
+    setup.data.session.rememberSide("root", {
+      ...setup.data.session.get("root")!,
+      id: "side",
+      fork: { sessionID: "root", boundary: { type: "through", messageID: "msg_1" } },
+    })
+    setup.route.navigate({ type: "session", sessionID: "side" })
+    await setup.flush()
+    expect(setup.tabs.current()).toBe("root")
+    expect(setup.tabs.tabs().some((tab) => tab.sessionID === "side")).toBe(false)
+    setup.route.navigate({ type: "session", sessionID: "root" })
+    setup.emit({
+      id: "evt_delete",
+      created: Date.now(),
+      type: "session.deleted",
+      durable: { aggregateID: "side", seq: 1, version: 2 },
+      data: { sessionID: "side" },
+    })
+    await wait(() => setup.data.session.get("side") === undefined)
+    expect(setup.tabs.tabs().some((tab) => tab.sessionID === "root")).toBe(true)
+    expect(setup.tabs.current()).toBe("root")
+  } finally {
+    await setup.destroy()
+  }
+})
+
 test("program status follows only tabs visited in this terminal until they close", async () => {
   const setup = await renderSessionTabs("root", {
     home: true,
@@ -411,6 +440,34 @@ test("program status follows the current session without tabs", async () => {
     expect(report).toHaveBeenCalledWith(expect.objectContaining({ state: "working", id: "active" }))
     setup.route.navigate({ type: "home" })
     expect(report).toHaveBeenCalledWith({ state: "clear", id: "active" })
+  } finally {
+    await setup.destroy()
+  }
+})
+
+test("an input left pending by a run that failed before promotion does not keep the tab busy", async () => {
+  const setup = await renderSessionTabs("root", { persisted: ["root"] })
+  try {
+    await wait(() => setup.data.session.get("root") !== undefined)
+    const created = Date.now()
+    setup.emit(admitted("root", "msg_1", created))
+    await wait(() => setup.tabs.status("root").busy)
+    // The run fails before promoting the input: the server settles idle and leaves it in the inbox.
+    setup.setSessionTime("root", { idle: created + 5 })
+    setup.emit({
+      id: "evt_failed_root",
+      created: created + 5,
+      type: "session.execution.failed",
+      durable: { aggregateID: "root", seq: 2, version: 1 },
+      data: { sessionID: "root", error: { type: "unknown", message: "Agent not found" } },
+    } as OpenCodeEvent)
+    await wait(() => setup.data.session.get("root")?.time.idle === created + 5)
+    expect(setup.data.session.pending.list("root").map((item) => item.id)).toEqual(["msg_1"])
+    await wait(() => !setup.tabs.status("root").busy)
+
+    // A prompt admitted after that idle is fresh work again.
+    setup.emit(admitted("root", "msg_3", created + 10))
+    await wait(() => setup.tabs.status("root").busy)
   } finally {
     await setup.destroy()
   }
@@ -547,10 +604,10 @@ test.each([
     using send = spyOn(setup.renderer, "setProgramStatus").mockReturnValue(true)
     await setup.data.session.sync("first")
     setup.blur()
-    expect(send).toHaveBeenCalledWith({ state, app: "opencode", id: "first", title: "Build" })
+    expect(send).toHaveBeenCalledWith({ state, app: "imoy", id: "first", title: "Build" })
     setup.focus()
     expect(send).toHaveBeenCalledWith({ state: "clear", id: "first" })
-    expect(send).toHaveBeenLastCalledWith({ state: "idle", app: "opencode" })
+    expect(send).toHaveBeenLastCalledWith({ state: "idle", app: "imoy" })
   } finally {
     await setup.destroy()
   }

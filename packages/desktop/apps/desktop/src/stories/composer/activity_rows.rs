@@ -16,7 +16,7 @@ use rune::{Play, Tx};
 use crate::App;
 use crate::stories::{Trigger, replay, sid};
 
-const VARIANTS: &[(&str, usize)] = &[("List", 0), ("Script", 1), ("Media", 2), ("Videos", 3)];
+const VARIANTS: &[(&str, usize)] = &[("List", 0), ("Script", 1), ("Media", 2), ("Videos", 3), ("Nested", 4)];
 
 pub const KEYS: &[Trigger] = &[
     replay(open),
@@ -39,6 +39,18 @@ const TASKS: &[(&str, &str, &str, &str, &str, i64)] = &[
     ("general", "openai", "gpt-5", "high", "Vectorize the byte scanner with a 64-lane mask and keep a scalar fallback", 1_742_000),
     ("general", "opencode-go", "kimi-k2.5", "", "Replace the hand-rolled JSON concatenation with the streaming writer", 1_160_000),
     ("general", "", "", "", "Evict test-only fakes from production files in the terminal package", 762_000),
+];
+
+/// 嵌套任务包含节点和父节点后缀、智能体、服务商、模型、标题与运行时长。
+const NESTED: &[(&str, &str, &str, &str, &str, &str, i64)] = &[
+    ("top_0", "", "orchestrator", "openai", "gpt-5", "Profile long sessions", 3_206_000),
+    ("top_1", "", "orchestrator", "openai", "gpt-5", "Check MCP reconnects", 3_000_000),
+    ("top_2", "", "orchestrator", "openai", "gpt-5", "Review model selection", 1_080_000),
+    ("top_3", "", "general", "", "", "Refresh the client bindings", 600_000),
+    ("child_0", "top_0", "general", "openai", "gpt-5", "Trace history reads", 2_900_000),
+    ("grand_0", "child_0", "explore", "", "", "Find repeated decoding", 2_500_000),
+    ("child_0b", "top_0", "general", "openai", "gpt-5", "Inspect cache invalidation", 2_600_000),
+    ("child_1", "top_1", "general", "openai", "gpt-5", "Verify skill discovery", 2_700_000),
 ];
 
 /// The row that waits on a permission, and the one whose latest step failed.
@@ -104,9 +116,36 @@ fn open(s: &mut App, play: &mut Play<App>) {
     let now = *s.now_ms;
     let from = s.session(&parent).cloned().unwrap_or_default();
     let variant = *s.fixture_run.variant;
+    let nested = variant == 4;
+    s.sessions.retain(|i| !i.id.starts_with("ses_story_rows_"));
+    if nested {
+        for (suffix, parent_suffix, agent, provider, model, title, ago) in NESTED {
+            let id = format!("ses_story_rows_nested_{suffix}");
+            let parent_id = if parent_suffix.is_empty() { parent.clone() } else { format!("ses_story_rows_nested_{parent_suffix}") };
+            s.sessions.push(SessionInfo {
+                id: id.as_str().into(),
+                parent: opencode_kit::model::intern_parent(&parent_id),
+                project: from.project.clone(),
+                directory: from.directory.share(),
+                title: (*title).into(),
+                agent: opencode_kit::model::intern_agent_opt(agent),
+                model: opencode_kit::model::intern_model_opt(ModelRef {
+                    provider: (*provider).into(),
+                    id: (*model).into(),
+                    variant: String::new(),
+                }),
+                created: now - ago,
+                updated: now,
+                ..Default::default()
+            });
+            // 子任务仍在运行的空闲父节点。
+            if *suffix != "child_0" {
+                s.running.insert(id);
+            }
+        }
+    }
     // The Media and Videos variants run media jobs alone.
-    if variant < 2 {
-        s.sessions.retain(|i| !i.id.starts_with("ses_story_rows_"));
+    if !nested && variant < 2 {
         for (k, (agent, provider, model, variant, title, ago)) in TASKS.iter().enumerate() {
             s.sessions.push(SessionInfo {
                 id: child(k).into(),
@@ -167,7 +206,7 @@ fn open(s: &mut App, play: &mut Play<App>) {
         }
     }
     // The Videos variant runs video generations alone, so the capsule names them.
-    for (k, m) in MEDIA.iter().enumerate().filter(|(_, m)| variant != 3 || m.kind == "video") {
+    for (k, m) in MEDIA.iter().enumerate().filter(|(_, m)| !nested && (variant != 3 || m.kind == "video")) {
         let mut info = serde_json::json!({
             "id": format!("{}_story_rows_{k}", m.kind),
             "kind": m.kind,

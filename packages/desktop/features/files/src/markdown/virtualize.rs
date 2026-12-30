@@ -43,12 +43,22 @@ struct SharedRowCtx {
     found: Rc<HashSet<String>>,
     pal: Pal,
     read_w: f32,
+    prose: Option<super::tables::ReadingColumn>,
     width: ReadWidth,
     env_stamp: u64,
     style_stamp: u64,
     table_layout_stamp: u64,
     paths_rev: Option<u64>,
     math_gen: Option<u64>,
+}
+
+impl SharedRowCtx {
+    fn prose(&self, row: El) -> El {
+        match self.prose {
+            Some(column) => row.w(self.read_w).sticky_left(column.inset),
+            None => row,
+        }
+    }
 }
 
 fn compute_env_stamp(p: &Pal) -> u64 {
@@ -93,7 +103,9 @@ fn prepare_body_ctx(
     slot: &VirtualSlot,
     frame: ReadFrame,
 ) -> Rc<SharedRowCtx> {
-    let read_w = cache::effective_read_width(sid, path, slot, frame);
+    let prose = (!slot.doc.split_tables.is_empty())
+        .then(|| super::tables::reading_column(&scroll_key(sid, path), frame));
+    let read_w = prose.map_or_else(|| cache::effective_read_width(sid, path, slot, frame), |col| col.width);
     let env_stamp = compute_env_stamp(p);
     let style_stamp = compute_style_stamp(p, env_stamp, frame.width);
     let paths_rev = paths.map(|c| c.rev);
@@ -114,6 +126,7 @@ fn prepare_body_ctx(
         found,
         pal: *p,
         read_w,
+        prose,
         width: frame.width,
         env_stamp,
         style_stamp,
@@ -175,6 +188,7 @@ fn finish_stack_body(
             vdoc.doc_rev,
             vdoc.pane_tag,
             ctx.read_w.to_bits(),
+            ctx.prose.map(|c| c.inset.to_bits()),
             rune_kit::syntax::web_ready_generation(),
             rune_kit::mermaid::web_ready_generation(),
             ctx.math_gen,
@@ -199,9 +213,13 @@ fn finish_stack_body(
     if let Some(dir) = vdoc.root_dir {
         stack = stack.dir(dir);
     }
-    match frontmatter {
-        Some(fm) => col().w_full().child(fm).child(stack),
+    let body = match frontmatter {
+        Some(fm) => col().w_full().child(ctx.prose(fm)).child(stack),
         None => stack,
+    };
+    match ctx.prose {
+        Some(column) if column.extra > 0.0 => col().w_full().px(column.extra).child(body),
+        _ => body,
     }
 }
 
@@ -689,16 +707,19 @@ pub(super) fn wrap_scroller<H: MarkdownHost>(
 ) -> El {
     let scope_key = virtual_slot.map_or_else(|| super::flat_scope_key(sid, path), |slot| slot.doc.list_key());
     let vdoc = virtual_slot.map(|slot| Rc::clone(&slot.doc));
+    // 虚拟表格的表头和各行共用文档的横向滚动位置。
+    let split_tables = vdoc.as_ref().is_some_and(|doc| !doc.split_tables.is_empty());
+    let width = if split_tables { ReadWidth::Full } else { frame.width };
+    let scroller = |key: String| {
+        let scroll = opencode_ui::scroller::scroller(key);
+        if split_tables { scroll.scroll_xy() } else { scroll }
+    };
     if frame.page {
-        let (key, pane, gutter, viewport, content) = prepare_page_scroller(sid, path, body, frame.width);
+        let (key, pane, gutter, viewport, content) = prepare_page_scroller(sid, path, body, width);
         let scroll_key = key.clone();
         // `scrollbar-gutter: stable` (`document-surface.css:23-26`): the bar's 8 pt gutter is there
         // whether or not the document overflows, inside the sheet's right edge.
-        let build = |vp, ct| {
-            opencode_ui::scroller::scroller(key)
-                .stable_gutter()
-                .build::<H>(p, vp, ct)
-        };
+        let build = |vp, ct| scroller(key).stable_gutter().build::<H>(p, vp, ct);
         let scroll = match virtual_slot {
             Some(slot) => {
                 cache::attach_scroll_recall::<H>(sid, path, slot, frame, viewport, content, build)
@@ -708,9 +729,9 @@ pub(super) fn wrap_scroller<H: MarkdownHost>(
         let scroll = super::quote::attach::<H>(scroll, sid, path, &scroll_key, scope_key, vdoc);
         return finish_page_scroller(p, pane, gutter, scroll);
     }
-    let (key, viewport, content) = prepare_panel_scroller(p, sid, path, body, frame.width);
+    let (key, viewport, content) = prepare_panel_scroller(p, sid, path, body, width);
     let scroll_key = key.clone();
-    let build = |vp, ct| opencode_ui::scroller::scroller(key).build::<H>(p, vp, ct);
+    let build = |vp, ct| scroller(key).build::<H>(p, vp, ct);
     let scroll = match virtual_slot {
         Some(slot) => {
             cache::attach_scroll_recall::<H>(sid, path, slot, frame, viewport, content, build)

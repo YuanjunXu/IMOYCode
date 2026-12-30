@@ -181,9 +181,15 @@ pub(crate) enum ProviderGroup {
     SearchResult,
 }
 
+pub struct Target {
+    pub scope: String,
+    pub selection: Selection,
+}
+
 /// Window-scoped composer picker UI state (open overlay, highlight, picks, hover, prefs).
 #[derive(Default)]
 pub struct PickersState {
+    pub target: Option<Box<Target>>,
     /// Open popover menu from the model picker's OpenCode header (Account switcher or Go usage).
     pub header_menu: workspace::HeaderMenu,
     /// Explicit state machine for the open overlay (`Closed | Model | Menu`).
@@ -404,6 +410,7 @@ impl Pickers {
         let st = Tracked::untracked(&self.state);
         let search = Tracked::untracked(&self.search);
         matches!(st.menu, menu::State::Closed)
+            && st.target.is_none()
             && st.provider_filter.is_none()
             && st.collapsed_providers.is_empty()
             && st.collapsed_providers.capacity() == 0

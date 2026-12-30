@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs"
 import { resolve } from "node:path"
 import product from "../package.json"
+import upstream from "../engine/upstream.json"
 
 const root = resolve(import.meta.dir, "..")
 const engine = resolve(root, "dist/IMOY/OpenCode Browser Engine")
@@ -17,6 +18,7 @@ const app = Bun.spawn(["cargo", "run", "--locked", "-p", "opencode-desktop", "--
     ...(useBundle ? { IMOY_BROWSER_ENGINE_APP: engine } : {}),
     IMOY_RUNE_WINDOW_TITLE: process.env.IMOY_RUNE_WINDOW_TITLE ?? "IMOY",
     IMOY_RUNE_SERVICE_FILE: "service-local.json",
+    IMOY_RUNE_ENGINE_VERSION: upstream.tag,
     IMOY_DESKTOP_CLI_DEV: resolve(root, "packages/cli"),
     IMOY_DESKTOP_SERVER_CHANNEL: "local",
     IMOY_VERSION: product.version,

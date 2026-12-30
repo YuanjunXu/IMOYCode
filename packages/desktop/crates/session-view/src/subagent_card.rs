@@ -89,6 +89,6 @@ pub fn elapsed(ms: i64) -> String {
 
 /// A run time, "12s", in tabular digits. It changes at once, as Desktop's run times do: a digit
 /// that rolls each second smears the number while it's read.
-pub fn run_time(key: String, ms: i64, font: TextStyle, color: Color) -> El {
+pub fn run_time(key: &str, ms: i64, font: TextStyle, color: Color) -> El {
     text(elapsed(ms)).key(key).font(font.features("\"tnum\"")).color(color)
 }

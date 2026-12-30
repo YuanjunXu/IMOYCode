@@ -17,6 +17,8 @@ use super::{DockHost, Variant, button, face_transition, ops};
 use crate::focus::FocusExt;
 use crate::palette::{Elevate as _, Pal};
 
+mod internal;
+
 const HINT: TextStyle = TextStyle::new(13.0, 440.0).lh(20.0).tracking(-0.04);
 /// Queue position (`1 of 3`): muted tabular digits so width stays steady as the queue drains.
 const COUNTER: TextStyle = TextStyle::new(12.0, 440.0).lh(20.0).features("\"tnum\"");
@@ -391,6 +393,13 @@ fn question(action: &str, count: usize) -> String {
         "edit" => t!("rune.permission.edit"),
         "external_directory" => t!("rune.permission.directory"),
         "webfetch" => t!("rune.permission.fetch"),
+        "opencode_api" => t!("rune.permission.api"),
+        "handoff" => t!("rune.permission.handoff"),
+        "opencode_session_create" => t!("rune.permission.sessionCreate"),
+        "opencode_session_prompt" => t!("rune.permission.sessionPrompt"),
+        "opencode_session_rename" => t!("rune.permission.sessionRename"),
+        "opencode_session_move" => t!("rune.permission.sessionMove"),
+        "opencode_session_interrupt" => t!("rune.permission.sessionInterrupt"),
         "websearch" => t!("rune.permission.search"),
         "glob" => t!("rune.permission.glob"),
         "grep" => t!("rune.permission.grep"),
@@ -426,7 +435,7 @@ fn detail_row(p: &Pal, action: &str, index: usize, line: String, kind: Detail) -
             let glyph = match action {
                 "read" | "edit" => &ic::FILE_DOCUMENT,
                 "external_directory" | "list" => &ic::FOLDER,
-                "webfetch" => &ic::GLOBE,
+                "webfetch" | "opencode_api" => &ic::GLOBE,
                 "websearch" | "glob" | "grep" => &ic::MAGNIFYING_GLASS,
                 _ => return words.dir(Direction::Auto),
             };
@@ -467,7 +476,7 @@ fn build_permission_details(
         _ => question(action, resources.len()),
     };
     let args = match input {
-        Some(PermissionInput::Arguments(args)) => args.as_slice(),
+        Some(PermissionInput::Arguments(args) | PermissionInput::Api { arguments: args, .. }) => args.as_slice(),
         _ => &[],
     };
     let raw_args = args.iter().map(|(key, value)| (format!("{key}: {value}"), Detail::Argument));
@@ -525,6 +534,14 @@ fn build_permission_details(
                 .collect();
             push_resources(&mut lines, is_shell, remaining);
         }
+    } else if let Some(PermissionInput::Api { routes, .. }) = input {
+        internal::api(&mut lines, args, resources, routes);
+        if expanded {
+            lines.push((action.to_owned(), Detail::Argument));
+            lines.extend(raw_args);
+        }
+    } else if !expanded && action.starts_with("opencode_session_") {
+        internal::session(&mut lines, args, resources);
     } else if let Some(PermissionInput::Publish { title, provider, destination, visibility }) = input {
         if expanded {
             lines.push((action.to_owned(), Detail::Argument));
@@ -589,8 +606,8 @@ mod face_ops {
         fn busy(&self, id: &str) -> bool;
         fn capture_bound(&self, id: &str, session: &str) -> Rc<BoundRequest>;
         fn dock(&self) -> &Dock;
-        fn wire_answer(&self, b: El, bound: Rc<BoundRequest>, decision: &'static str) -> El;
-        fn wire_details(&self, b: El, bound: Rc<BoundRequest>) -> El;
+        fn wire_answer(&self, b: El, bound: Rc<BoundRequest>, decision: &'static str, primary: bool) -> El;
+        fn wire_details(&self, b: El, bound: Rc<BoundRequest>, primary: bool) -> El;
         fn permission_menu(&self, id: &str, arrow: El) -> El;
     }
 
@@ -612,16 +629,16 @@ mod face_ops {
             ops::bound_capture(self, id, session)
         }
         fn dock(&self) -> &Dock { <S as DockHost>::dock(self) }
-        fn wire_answer(&self, b: El, bound: Rc<BoundRequest>, decision: &'static str) -> El {
+        fn wire_answer(&self, b: El, bound: Rc<BoundRequest>, decision: &'static str, primary: bool) -> El {
             b.on_press(move |s: &mut S, tx: &mut Tx| {
-                if ops::perm_matches_bound(s, &bound) {
-                    decide(s, &bound.id, decision, tx);
-                }
+                let ok = if primary { ops::perm_matches_bound(s, &bound) } else { ops::perm_matches_session_bound(s, &bound) };
+                if ok { decide(s, &bound.id, decision, tx); }
             })
         }
-        fn wire_details(&self, b: El, bound: Rc<BoundRequest>) -> El {
+        fn wire_details(&self, b: El, bound: Rc<BoundRequest>, primary: bool) -> El {
             b.on_press(move |s: &mut S, tx: &mut Tx| {
-                if ops::perm_matches_bound(s, &bound) {
+                let ok = if primary { ops::perm_matches_bound(s, &bound) } else { ops::perm_matches_session_bound(s, &bound) };
+                if ok {
                     super::step(&mut s.dock_mut().permission, super::QueueEvent::ToggleDetails);
                     tx.animated();
                 }
@@ -635,24 +652,25 @@ mod face_ops {
 
 #[inline(never)]
 fn face_inner(s: &dyn face_ops::PermFaceOps, p: &Pal) -> Option<Vec<El>> {
-    let (
-        Pending::Permission {
-            id,
-            session,
-            action,
-            resources,
-            message,
-            input,
-            can_save,
-            automation,
-            ..
-        },
-        total,
-    ) = s.active()?
-    else {
+    let (request, total) = s.active()?;
+    let who = s.origin(request.session());
+    card_inner(s, p, request, total, who, true)
+}
+
+#[inline(never)]
+fn card_inner(
+    s: &dyn face_ops::PermFaceOps,
+    p: &Pal,
+    request: Pending,
+    total: usize,
+    who: Option<String>,
+    primary: bool,
+) -> Option<Vec<El>> {
+    let Pending::Permission {
+        id, session, action, resources, message, input, can_save, automation, ..
+    } = request else {
         return None;
     };
-    let who = s.origin(&session);
     let schedule = automation
         .as_ref()
         .and_then(|job| job.trigger.as_ref())
@@ -685,13 +703,15 @@ fn face_inner(s: &dyn face_ops::PermFaceOps, p: &Pal) -> Option<Vec<El>> {
     });
     let live = !s.busy(&id);
     let bound = s.capture_bound(&id, &session);
-    s.dock().set_rendered(Some(super::RenderedDock {
-        kind: super::DockKind::Permission,
-        bound: std::rc::Rc::clone(&bound),
-    }));
+    if primary {
+        s.dock().set_rendered(Some(super::RenderedDock {
+            kind: super::DockKind::Permission,
+            bound: std::rc::Rc::clone(&bound),
+        }));
+    }
     let answer = |key: &str, label: &str, variant: Variant, decision: &'static str| {
         let b = button(p, key, label, variant, None, live);
-        if live { s.wire_answer(b, std::rc::Rc::clone(&bound), decision) } else { b }
+        if live { s.wire_answer(b, std::rc::Rc::clone(&bound), decision, primary) } else { b }
     };
     let deny = answer("perm-deny", t!("ui.permission.deny"), Variant::Neutral, "reject");
     let approve = if !can_save {
@@ -715,7 +735,7 @@ fn face_inner(s: &dyn face_ops::PermFaceOps, p: &Pal) -> Option<Vec<El>> {
         if !live {
             return button.disabled(true).focusable(false);
         }
-        s.wire_details(button.focus_default(p).hover(p.hover).press(p.pressed), bound)
+        s.wire_details(button.focus_default(p).hover(p.hover).press(p.pressed), bound, primary)
     });
     // Keep the entire permission identifier visible, even in a narrow pane.
     let heading = match input.as_deref() {
@@ -742,4 +762,10 @@ fn face_inner(s: &dyn face_ops::PermFaceOps, p: &Pal) -> Option<Vec<El>> {
 #[inline]
 pub fn face<S: DockHost>(s: &S, p: &Pal) -> Option<Vec<El>> {
     face_inner(s, p)
+}
+
+/// Render the approval dock for a session displayed alongside the active page.
+#[inline]
+pub fn card<S: DockHost>(s: &S, p: &Pal, request: Pending, total: usize, origin: Option<String>) -> Option<Vec<El>> {
+    card_inner(s, p, request, total, origin, false)
 }

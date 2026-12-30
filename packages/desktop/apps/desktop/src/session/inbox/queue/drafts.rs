@@ -3,15 +3,19 @@
 #[cfg(feature = "perf-monitor")]
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
+#[cfg(feature = "perf-monitor")]
 use std::ops::Range;
 #[cfg(feature = "perf-monitor")]
 use std::sync::Arc;
 
+#[cfg(feature = "perf-monitor")]
 use opencode_kit::client::PathAttachment;
+#[cfg(feature = "perf-monitor")]
 use opencode_kit::model::Attachment;
 use opencode_kit::servers::ServerKey;
 use rustc_hash::FxHashMap;
 
+use super::machine::{append_shifted_pills, merge as merge_drafts};
 use super::{QUEUE_OPS, QueueHost, leave_edit, leave_edits, machine, park_edit, resume_edit};
 use crate::servers::runtime::same_peer_key;
 use crate::{App, Route};
@@ -127,76 +131,6 @@ fn draft_is_dirty(app: &App, draft: &machine::Draft) -> bool {
         || rune::Tracked::untracked(&app.composer).history_len() != (0, 0)
 }
 
-fn merge_input_draft(
-    text: String,
-    files: Vec<Attachment>,
-    paths: Vec<PathAttachment>,
-) -> machine::Draft {
-    let caret = text.len();
-    machine::Draft {
-        caret,
-        entry: opencode_ui::prompt_history::Entry { text, pills: Vec::new() },
-        files,
-        paths,
-        ..Default::default()
-    }
-}
-
-fn append_shifted_pills(
-    target: &mut Vec<(Range<usize>, String)>,
-    incoming: Vec<(Range<usize>, String)>,
-    prefix_len: Option<usize>,
-    merged: &str,
-) {
-    let shift = match prefix_len {
-        Some(len) => {
-            target.retain(|(r, _)| r.end <= len);
-            len.saturating_add(2)
-        }
-        None => {
-            target.clear();
-            0
-        }
-    };
-    for (r, id) in incoming {
-        let start = r.start.saturating_add(shift);
-        let end = r.end.saturating_add(shift);
-        if merged.get(start..end).is_some() {
-            target.push((start..end, id));
-        }
-    }
-}
-
-fn merge_drafts(into: &mut machine::Draft, incoming: machine::Draft) {
-    let into_blank = into.entry.text.trim_end().is_empty();
-    let incoming_blank = incoming.entry.text.trim().is_empty();
-    if into_blank {
-        if !incoming_blank {
-            let caret = incoming
-                .entry
-                .text
-                .floor_char_boundary(incoming.caret.min(incoming.entry.text.len()));
-            into.entry = incoming.entry;
-            into.caret = caret;
-        }
-    } else if !incoming_blank {
-        let prefix_len = into.entry.text.trim_end().len();
-        let merged = machine::merged_text(&into.entry.text, &incoming.entry.text);
-        append_shifted_pills(&mut into.entry.pills, incoming.entry.pills, Some(prefix_len), &merged);
-        into.caret = merged.len();
-        into.entry.text = merged;
-    }
-    into.files.extend(incoming.files);
-    into.paths.extend(incoming.paths);
-    into.context.extend(incoming.context);
-    for q in incoming.quotes {
-        if !into.quotes.contains(&q) {
-            into.quotes.push(q);
-        }
-    }
-    into.shell |= incoming.shell;
-}
-
 /// Queue or displaced composer draft parked per server with any pending/unhydrated blob stubs.
 #[derive(Default)]
 pub(super) struct ParkedDraft {
@@ -210,9 +144,9 @@ impl ParkedDraft {
 
 fn parked_has_content(p: &ParkedDraft) -> bool { draft_has_content(&p.draft) || !p.dehydrated.is_empty() }
 
-fn merge_parked_drafts(into: &mut ParkedDraft, incoming: ParkedDraft) {
+fn merge_parked_drafts(into: &mut ParkedDraft, mut incoming: ParkedDraft) {
     let base = into.draft.files.len().saturating_add(into.dehydrated.len());
-    merge_drafts(&mut into.draft, incoming.draft);
+    machine::merge_with_stubs(&mut into.draft, incoming.draft, &mut incoming.dehydrated);
     if !incoming.dehydrated.is_empty() {
         into.dehydrated.extend(incoming.dehydrated.into_iter().map(|(s, f)| (s.saturating_add(base), f)));
         into.dehydrated.sort_by_key(|(s, _)| *s);
@@ -397,7 +331,7 @@ fn take_parked_draft(app: &mut App, server: &ServerKey, session: &str) -> Option
 
 fn merge_full_draft_into_restore(app: &mut App, server: &ServerKey, key: String, incoming: ParkedDraft) {
     if !parked_has_content(&incoming) { return; }
-    let ParkedDraft { draft, dehydrated } = incoming;
+    let ParkedDraft { mut draft, mut dehydrated } = incoming;
     if draft.shell {
         app.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).park(key.clone(), session_view::composer::mode::Mode::Shell);
     }
@@ -416,6 +350,7 @@ fn merge_full_draft_into_restore(app: &mut App, server: &ServerKey, key: String,
         || r.parked.contains_key(&key);
     if needs_parked {
         let parked = r.parked.entry(key).or_default();
+        draft.reuse_attachments(parked.files.iter().filter_map(crate::restore::ParkedFile::as_loaded), &parked.paths, &mut dehydrated);
         if !incoming_blank {
             let prefix_len = (!current_blank).then(|| current.trim_end().len());
             append_shifted_pills(&mut parked.pills, draft.entry.pills, prefix_len, &merged);
@@ -543,7 +478,7 @@ fn restore_parked_draft(app: &mut App, server: &ServerKey, session: &str) {
         }
         return;
     }
-    let Some(ParkedDraft { draft: mut incoming, dehydrated }) = parked else { return };
+    let Some(ParkedDraft { draft: mut incoming, mut dehydrated }) = parked else { return };
     let existing = take_stub_snapshot(app, session, has_blobs);
     if !draft_has_content(&current) {
         put_composer_draft(app, incoming, true, true);
@@ -562,7 +497,7 @@ fn restore_parked_draft(app: &mut App, server: &ServerKey, session: &str) {
     let mut merged = current;
     let text_changed = !incoming.entry.text.trim().is_empty();
     let incoming_quotes = std::mem::take(&mut incoming.quotes);
-    merge_drafts(&mut merged, incoming);
+    machine::merge_with_stubs(&mut merged, incoming, &mut dehydrated);
     put_composer_draft(app, merged, text_changed, false);
     if !incoming_quotes.is_empty() {
         let q = app.kernel.slots.get_mut(&crate::quote::QUOTE);
@@ -600,13 +535,12 @@ pub(super) fn set_parked_draft(app: &mut App, session: &str, draft: machine::Dra
     }
 }
 
-pub(super) fn merge_parked_draft(app: &mut App, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
+pub(super) fn merge_parked_draft(app: &mut App, session: &str, draft: machine::Draft) {
     let server = app.checkout.active_untracked().clone();
-    merge_parked_draft_for(app, server, session, text, files, paths);
+    merge_parked_draft_for(app, server, session, draft);
 }
-pub(super) fn merge_parked_draft_for(app: &mut App, server: ServerKey, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
+pub(super) fn merge_parked_draft_for(app: &mut App, server: ServerKey, session: &str, draft: machine::Draft) {
     if !owns_session_draft_for(app, &server, session) {
-        let draft = merge_input_draft(text, files, paths);
         if draft_has_content(&draft) {
             let owns_restore = !session.starts_with("draft_")
                 && app.kernel.slots.try_untracked(&crate::restore::RESTORE)
@@ -620,24 +554,9 @@ pub(super) fn merge_parked_draft_for(app: &mut App, server: ServerKey, session: 
     }
     let prior = take_parked_draft(app, &server, session);
     if let Some(key) = crate::restore::draft_key(&Route::session(server.clone(), session)) {
-        if let Some(mut prior) = prior {
-            merge_drafts(&mut prior.draft, merge_input_draft(text, files, paths));
-            merge_full_draft_into_restore(app, &server, key, prior);
-            return;
-        }
-        let r = app.kernel.slots.get_mut(&crate::restore::RESTORE);
-        let current = r.draft_text_owned(&key).unwrap_or_default();
-        let merged = machine::merged_text(&current, &text);
-        let has_content = !merged.trim().is_empty() || !files.is_empty() || !paths.is_empty();
-        r.set_draft_text(key.clone(), merged);
-        if has_content && !key.starts_with("draft_") && r.draft_owner(&key).is_none() {
-            r.set_draft_owner(key.clone(), server);
-        }
-        if !files.is_empty() || !paths.is_empty() {
-            let parked = r.parked.entry(key).or_default();
-            parked.files.extend(files.into_iter().map(crate::restore::ParkedFile::loaded));
-            parked.paths.extend(paths);
-        }
+        let mut incoming = prior.unwrap_or_default();
+        merge_drafts(&mut incoming.draft, draft);
+        merge_full_draft_into_restore(app, &server, key, incoming);
     }
 }
 

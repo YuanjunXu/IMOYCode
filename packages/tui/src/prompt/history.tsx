@@ -2,8 +2,9 @@ import path from "path"
 import { existsSync, mkdirSync, renameSync, utimesSync, writeFileSync } from "node:fs"
 import { readdir, rm, stat } from "node:fs/promises"
 import { pathToFileURL } from "node:url"
+import { Flock } from "@opencode/util/flock"
 import { measureEditText, type WidthMethod } from "@opentui/core"
-import { onMount, useContext } from "solid-js"
+import { useContext } from "solid-js"
 import { createStore, produce, unwrap } from "solid-js/store"
 import type { PromptInput } from "@opencode/schema"
 import type { Types } from "effect"
@@ -277,23 +278,46 @@ const { use: useHistoryEntries, provider: PromptHistoryProvider } = createSimple
     const paths = useTuiPaths()
     const client = useContext(ClientContext)
     const historyPath = path.join(paths.state, "prompt-history.jsonl")
-    const loaded = Promise.withResolvers<void>()
-    onMount(async () => {
-      const lines = parsePromptHistory(await readText(historyPath).catch(() => ""))
-      setStore("history", lines)
-
-      // Rewrite valid retained entries to self-heal corruption and enforce the limit.
-      if (lines.length > 0)
-        writeText(historyPath, lines.map((line) => JSON.stringify(line)).join("\n") + "\n").catch(() => {})
-      await prunePromptMedia(paths.state)
-      loaded.resolve()
-    })
-
     const [store, setStore] = createStore({ history: [] as PromptInfo[] })
+    let pending = Promise.resolve()
+
+    // Startup repair and trimming must both read the latest file under the shared lock.
+    function update<T>(edit: (entries: PromptInfo[], text: string) => Promise<T>) {
+      const result = pending.then(() =>
+        Flock.withLock(
+          historyPath,
+          async () => {
+            const text = await readText(historyPath).catch((error) => {
+              if (error?.code === "ENOENT") return ""
+              throw error
+            })
+            return edit(parsePromptHistory(text), text)
+          },
+          { dir: path.join(paths.state, "locks") },
+        ),
+      )
+      pending = result.then(
+        () => undefined,
+        () => undefined,
+      )
+      return result
+    }
+
+    function serialize(entries: PromptInfo[]) {
+      return entries.map((entry) => JSON.stringify(entry) + "\n").join("")
+    }
+
+    const loaded = update(async (entries, text) => {
+      setStore("history", (current) => [...entries, ...current].slice(-MAX_HISTORY_ENTRIES))
+      const cleaned = serialize(entries)
+      if (cleaned && cleaned !== text) await writeText(historyPath, cleaned)
+    })
+      .then(() => prunePromptMedia(paths.state))
+      .catch(() => {})
 
     return {
       /** Settles once the entries are read and the kept videos none of them name are pruned. */
-      loaded: loaded.promise,
+      loaded,
       get entries() {
         return store.history
       },
@@ -301,22 +325,26 @@ const { use: useHistoryEntries, provider: PromptHistoryProvider } = createSimple
       append(item: PromptInfo) {
         const entry = structuredClone(persistablePrompt(unwrap(item), paths.state, promptServer(client?.url)))
         if (isDuplicateEntry(store.history.at(-1), entry)) return Promise.resolve()
-        let trimmed = false
         setStore(
           produce((draft) => {
             draft.history.push(entry)
-            if (draft.history.length > MAX_HISTORY_ENTRIES) {
-              draft.history = draft.history.slice(-MAX_HISTORY_ENTRIES)
-              trimmed = true
-            }
+            if (draft.history.length > MAX_HISTORY_ENTRIES) draft.history = draft.history.slice(-MAX_HISTORY_ENTRIES)
           }),
         )
 
-        if (trimmed)
-          return writeText(historyPath, store.history.map((line) => JSON.stringify(line)).join("\n") + "\n")
-            .then(() => prunePromptMedia(paths.state))
-            .catch(() => {})
-        return appendText(historyPath, JSON.stringify(entry) + "\n").catch(() => {})
+        return update(async (entries, text) => {
+          if (entries.length < MAX_HISTORY_ENTRIES) {
+            const separator = text && !text.endsWith("\n") ? "\n" : ""
+            await appendText(historyPath, separator + JSON.stringify(entry) + "\n")
+            return false
+          }
+          await writeText(historyPath, serialize([...entries, entry].slice(-MAX_HISTORY_ENTRIES)))
+          return true
+        })
+          .then(async (rewritten) => {
+            if (rewritten) await prunePromptMedia(paths.state)
+          })
+          .catch(() => {})
       },
     }
   },

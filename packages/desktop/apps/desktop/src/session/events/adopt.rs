@@ -20,6 +20,13 @@ impl App {
         else {
             return false;
         };
+        // 仓库首次解析可能变更已登记目录的 ID，包括没有加载会话的已关闭项目。
+        if previous != project && previous != "global"
+            && crate::projects::catalog::local_default(self).is_some()
+            && self.project(previous).is_some_and(|p| opencode_kit::path::same_directory(&p.directory, root))
+        {
+            opencode_feature_projects::ProjectsHost::request_projects(self);
+        }
         if Tracked::untracked(&self.sessions).is_empty() {
             return false;
         }

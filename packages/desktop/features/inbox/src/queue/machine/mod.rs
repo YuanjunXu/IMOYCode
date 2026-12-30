@@ -8,16 +8,14 @@ mod types;
 
 use opencode_kit::model::{Delivery, Inbox, InboxItem};
 use opencode_kit::wire_error::{WireError, WireKind};
-use opencode_ui::prompt_history::Entry;
 use rune::machine::{Attempt, Effects, Seq};
 
-pub use super::edit::{Draft, Edit, merged_text};
-use super::edit::merge;
+pub use super::edit::{Draft, Edit, append_shifted_pills, merge, merge_into_composer, merge_with_stubs, merged_text};
 use super::transfer::Descent;
 pub use super::view::Row;
 use super::view::RowLabel;
 pub use types::{
-    Active, AdmittedPose, EditOp, Effect, Event, GONE_SECS, MUTATION_TIMEOUT_SECS, Operation,
+    Active, AdmittedPose, CancelReceipt, EditOp, Effect, Event, GONE_SECS, MUTATION_TIMEOUT_SECS, Operation,
     ReorderKind, RestoreEdit, Stage, State, UNDO_DOUBT_SECS, Undone,
 };
 
@@ -30,8 +28,7 @@ pub struct Queue {
     moved: Vec<(String, String)>,
     /// Per-row-origin edit confirmation generations so `Tx::launch` mounts a fresh single target.
     edit_gens: Vec<(String, u64)>,
-    /// An undo whose cancel failed, until its expiry: the server may have cancelled the prompt
-    /// and lost the answer, and then its words belong in the composer (`Synced`).
+    /// 撤回请求未收到回执时，短暂保留草稿等待服务端取消事件。
     doubt: Option<Undone>,
     /// Pending steers on their way down into the tray (their menu's Move to queue).
     pub(super) descents: Vec<Descent>,
@@ -118,6 +115,7 @@ impl Queue {
             && let Some(pose) = &mut active.admitted_pose
         {
             match pose {
+                AdmittedPose::Removal(_) => {}
                 AdmittedPose::Delivery { mutation_rev, .. }
                 | AdmittedPose::InsertedSteerEdit { mutation_rev, .. } => *mutation_rev = rev,
             }
@@ -207,11 +205,7 @@ impl Queue {
                 let edit = edits.iter().rev().find(|e| e.original == id || e.moved.iter().any(|(o, n)| *o == e.original && n == id));
                 let l = edit.map_or_else(
                     || label(item),
-                    |e| {
-                        let base = label(item);
-                        let quotes = if e.text.is_empty() { 0 } else { base.quotes + usize::from(base.preview.is_some()) };
-                        RowLabel { text: e.text.clone(), preview: None, quotes, files: e.files, comments: base.comments }
-                    },
+                    |e| super::view::row_label_from_parts(&e.text, &e.prompt.quotes, e.files),
                 );
                 let pending = moves.iter().any(|(old, next)| old == id || next == id)
                     || operations.iter().any(|o| matches!(o, Operation::Steer { id: sid } if sid == id));
@@ -286,13 +280,22 @@ impl Queue {
     pub fn step(&mut self, event: Event, rows: &[Row], base_rows: &[Row]) -> Effects<Effect> {
         match event {
             Event::Synced { ids, delivered, show } => {
-                let mut effects = self.synced(&ids, show.as_deref());
-                if let Some(d) = self.doubt.take_if(|d| !ids.contains(&d.id))
-                    && !delivered
+                if delivered { self.doubt = None; }
+                self.synced(&ids, show.as_deref())
+            }
+            Event::UndoCancelled { id } => {
+                if let Some((active, _)) = self.state.mutation_mut()
+                    && let Operation::Undo { id: pending, receipt, .. } = &mut active.operation
+                    && *pending == id
                 {
-                    effects.push(Effect::Merge { text: d.text, files: d.files, paths: Vec::new() });
+                    *receipt = CancelReceipt::Confirmed;
                 }
-                effects
+                let Some(d) = self.doubt.take_if(|d| d.id == id) else { return Effects::none() };
+                if let Some(edit) = self.edit_mut() {
+                    merge(&mut edit.stash, *d.draft);
+                    return Effects::none();
+                }
+                Effects::one(Effect::Merge(*d.draft))
             }
             Event::EditStart { id, reverted, draft, loaded } => self.start_edit(id, reverted, draft, loaded, rows),
             Event::EditPark { draft } => self.edit_mut().map_or_else(Effects::none, |edit| {
@@ -319,12 +322,13 @@ impl Queue {
             }
             Event::SteerFirstRequested { now } => self.steer_first(rows, base_rows, now),
             Event::Requested { operation, now } => self.request(operation, rows, base_rows, now),
-            Event::UndoRequested { id, text, files, shell, now } => {
+            Event::UndoRequested { id, draft, shell, now } => {
                 if !matches!(self.state, State::Idle) || !row_ready(rows, &id) {
                     return Effects::none();
                 }
                 if shell { return Effects::one(Effect::UndoShell); }
-                self.enqueue(Operation::Undo { id, text, files }, base_rows, now)
+                let op = Operation::Undo { id, draft: Box::new(draft), receipt: CancelReceipt::Waiting };
+                self.enqueue(op, base_rows, now)
             }
             Event::Moved { attempt, moved } => {
                 match self.current_mut(attempt) {
@@ -438,8 +442,7 @@ impl Queue {
         self.close_edit();
         let mut effects = Effects::one(Effect::restore(edit.clone(), true, None));
         if prompt.is_empty() { return effects; }
-        fn pills(e: &Entry) -> Vec<(&str, &str)> { e.pills.iter().filter(|(_, id)| id.starts_with("attachment:")).filter_map(|(r, id)| Some((id.as_str(), e.text.get(r.clone())?))).collect() }
-        let pristine = prompt.entry.text.trim() == edit.loaded.entry.text.trim() && prompt.files == edit.loaded.files && prompt.paths == edit.loaded.paths && pills(&prompt.entry) == pills(&edit.loaded.entry);
+        let pristine = prompt.same_prompt(&edit.loaded);
         if pristine && delivery == Delivery::Queue { return effects; }
         if pristine {
             effects.extend(self.enqueue(Operation::Steer { id: edit.id }, base_rows, now));
@@ -532,8 +535,11 @@ impl Queue {
         let moved = active.operation.moved().to_vec();
         self.moved.extend(moved.iter().cloned());
         let mut effects = self.advance(&moved, base_rows, now);
-        if let Operation::Undo { text, files, .. } = active.operation {
-            effects.push(Effect::Merge { text, files, paths: Vec::new() });
+        if let Some(AdmittedPose::Removal(snapshot)) = active.admitted_pose {
+            effects.push(Effect::OfferUndo(snapshot));
+        }
+        if let Operation::Undo { draft, .. } = active.operation {
+            effects.push(Effect::Merge(*draft));
         }
         effects
     }
@@ -547,18 +553,19 @@ impl Queue {
         {
             effects.push(Effect::Rollback(pose));
         }
+        let uncertain = why.as_ref().is_some_and(|e| !e.failed_for_sure());
         effects.push(Effect::Failed(why));
         let returned = match active.operation {
             Operation::Edit(e) if !e.admitted => Some(e.prompt),
-            Operation::Undo { id, text, files } => {
-                self.doubt = Some(Undone { id, text, files, expiry: now + UNDO_DOUBT_SECS });
+            Operation::Undo { id, draft, .. } if uncertain => {
+                self.doubt = Some(Undone { id, draft, expiry: now + UNDO_DOUBT_SECS });
                 None
             }
             _ => None,
         };
         match (returned, &mut self.state) {
             (Some(prompt), State::EditingWhileMutating { edit, .. }) => merge(&mut edit.stash, prompt),
-            (Some(prompt), _) => effects.push(Effect::Merge { text: prompt.entry.text, files: prompt.files, paths: prompt.paths }),
+            (Some(prompt), _) => effects.push(Effect::Merge(prompt)),
             (None, _) => {}
         }
         effects.extend(self.advance(&[], base_rows, now));
