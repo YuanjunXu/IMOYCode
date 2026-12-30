@@ -332,7 +332,10 @@ fn source_db(official_dir: &Path) -> io::Result<PathBuf> {
 /// and `immutable`, so SQLite takes no lock, makes no `-shm` and reads only the pages asked for.
 /// None when it can't be read this way (a WAL beside it, not a database): [`open_snapshot`] then.
 pub(super) fn open_in_place(official_dir: &Path) -> Option<Snapshot> {
-    let db = source_db(official_dir).ok()?;
+    open_quiet(source_db(official_dir).ok()?)
+}
+
+pub(super) fn open_quiet(db: PathBuf) -> Option<Snapshot> {
     let opened = quiet(&db)?;
     let uri = format!("{}?mode=ro&immutable=1", encode_uri_path(&db));
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX | OpenFlags::SQLITE_OPEN_URI;
@@ -386,10 +389,14 @@ pub(super) fn open_snapshot(official_dir: &Path, scratch_parent: &Path) -> Resul
     let db = source_db(official_dir).map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound { SnapshotErr::NotFound } else { SnapshotErr::retryable(e.to_string()) }
     })?;
-    let meta = match fs::metadata(&db) {
+    open_file(&db, scratch_parent)
+}
+
+pub(super) fn open_file(db: &Path, scratch_parent: &Path) -> Result<Snapshot, SnapshotErr> {
+    let meta = match fs::metadata(db) {
         Ok(m) => m,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(SnapshotErr::NotFound),
-        Err(e) => return Err(SnapshotErr::retryable(path_err("stat ", &db, &e))),
+        Err(e) => return Err(SnapshotErr::retryable(path_err("stat ", db, &e))),
     };
     if !meta.is_file() {
         return Err(SnapshotErr::retryable(format!("{}: not a regular file", db.display())));
@@ -403,11 +410,11 @@ pub(super) fn open_snapshot(official_dir: &Path, scratch_parent: &Path) -> Resul
         )));
     }
     if meta.len() >= 100
-        && let Ok(conn) = super::image::open(&db)
+        && let Ok(conn) = super::image::open(db)
     {
         return Ok(Snapshot { source: Source::Image, conn: Some(conn) });
     }
-    open_copy(&db, scratch_parent)
+    open_copy(db, scratch_parent)
 }
 
 /// Copies `official_dir/drafts.sqlite` (+ `-wal` if present; never `-shm`, which SQLite rebuilds

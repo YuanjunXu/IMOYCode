@@ -39,7 +39,9 @@
 ./bun.ps1 run engine:smoke
 ```
 
-类型检查覆盖引擎适配层、产品共享层和构建脚本。请额外验证你修改的功能，例如桌面端运行 `./bun.ps1 run dev:desktop`，VS Code 扩展运行 `./bun.ps1 run build:vscode`。发往 `main` 的代码变更还会构建不含 CEF 的桌面调试包。仅修改文档或仓库配置时跳过该构建。维护者可以在 Actions 的 CI 页面手动运行完整的这组检查。
+GitHub Actions 每天北京时间 02:30 对默认分支 `dev` 运行基础检查。推送分支、创建或更新 PR、合并 PR 均不会自动触发 CI。维护者可在 Actions 的 CI 页面选择分支，手动运行基础检查并构建不含 CEF 的桌面调试包。
+
+类型检查覆盖引擎适配层、产品共享层和构建脚本。请额外验证你修改的功能，例如桌面端运行 `./bun.ps1 run dev:desktop`，VS Code 扩展运行 `./bun.ps1 run build:vscode`。
 
 ## 分支和合并
 
@@ -50,7 +52,7 @@
 | 准备稳定版本 | `dev` → `main` | Create a merge commit |
 | 紧急修复 | 从 `main` 创建 `hotfix/*`，先合入 `main`，再通过 `main` → `dev` 同步 | Create a merge commit |
 
-两个长期分支都需要 PR、通过 CI 并解决审查对话。维护者合并前检查改动范围及测试证据，特别关注 `.github/workflows/`、`script/release/` 和锁文件。临时分支合并后可删除。版本发布由维护者在确认 `main` 的提交与根目录 `package.json` 版本一致后按[发布说明](README.md#windows-桌面自动更新)操作。推送正式标签会启动发布，勿用 `v*` 标签测试。
+两个长期分支都需要通过 PR 合并并解决审查对话，无需等待 CI 通过。维护者合并前检查改动范围及测试证据，特别关注 `.github/workflows/`、`script/release/` 和锁文件。临时分支合并后可删除。版本发布由维护者在确认 `main` 的提交与根目录 `package.json` 版本一致后按[发布说明](README.md#windows-桌面自动更新)操作。推送正式标签会启动发布，勿用 `v*` 标签测试。
 
 ## 引擎和许可
 

@@ -299,7 +299,7 @@ pub(crate) fn sync_auto_check_pref() {
     opencode_feature_updater::set_auto_check(enabled);
 }
 
-/// Syncs `plugin.updater` / `installOnQuit` (`{"enabled": bool}` or bool, default `false`) into
+/// Syncs `plugin.updater` / `installOnQuit` (`{"enabled": bool}` or bool) into
 /// `opencode_feature_updater::set_install_on_quit` whenever the store version changes
 /// (`packages/gui-plugins/src/updater/main.ts:33-68`, `opencode#66501`).
 #[cfg(not(target_arch = "wasm32"))]
@@ -316,10 +316,14 @@ pub(crate) fn sync_install_on_quit_pref() {
     if !changed {
         return;
     }
-    let enabled = crate::plugin_host::stores::text("updater", "plugin.updater", "installOnQuit")
+    opencode_feature_updater::set_install_on_quit(install_on_quit_pref());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn install_on_quit_pref() -> bool {
+    crate::plugin_host::stores::text("updater", "plugin.updater", "installOnQuit")
         .and_then(|raw| parse_bool_pref(&raw))
-        .unwrap_or(false);
-    opencode_feature_updater::set_install_on_quit(enabled);
+        .unwrap_or(opencode_feature_updater::DEFAULT_INSTALL_ON_QUIT)
 }
 
 /// Starts the update service after the first frame when this build updates itself.

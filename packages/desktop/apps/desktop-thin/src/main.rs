@@ -14,7 +14,8 @@
 //! new build's exe already on a machine that ran an earlier one: 25-48 ms where a never-seen
 //! small exe took 391-1,654 ms.
 //!
-//! The library is this file's own path with `.dll` for `.exe`: `IMOY.dll` beside
+//! Packaged as `Uninstall.exe`, the same launcher starts `IMOY.exe --uninstall` and exits.
+//! Otherwise the library is this file's own path with `.dll` for `.exe`: `IMOY.dll` beside
 //! `IMOY.exe` in an install, and the same for a copy under another name (the
 //! uninstaller's in the temp folder, which the app copies with its library).
 //!
@@ -180,6 +181,24 @@ mod thin {
         let Ok(exe) = std::env::current_exe() else {
             return fail("Windows did not say where this program is.");
         };
+        if exe
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("Uninstall.exe"))
+        {
+            // The app closes other processes in its install folder before cleanup. Don't wait here.
+            let app = exe.with_file_name("IMOY.exe");
+            return match std::process::Command::new(&app)
+                .arg("--uninstall")
+                .args(std::env::args_os().skip(1))
+                .spawn()
+            {
+                Ok(_) => 0,
+                Err(e) => fail(&format!(
+                    "无法启动卸载程序。请检查 {}。\n{e}",
+                    app.display()
+                )),
+            };
+        }
         let library = exe.with_extension("dll");
         let is_apply = std::env::args_os()
             .nth(1)

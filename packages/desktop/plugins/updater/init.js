@@ -45,7 +45,8 @@ module.exports = plugin.defineWindow((ctx) => {
     const Commands = ctx.GetService("Commands");
     const releaseNotes = Store.Value("releaseNotes", { enabled: true });
     const autoCheck = Store.Value("autoCheck", { enabled: true });
-    const installOnQuit = Store.Value("installOnQuit", { enabled: false });
+    const defaultInstallOnQuit = App.Platform === "windows" && App.Channel === "prod";
+    const installOnQuit = Store.Value("installOnQuit", { enabled: defaultInstallOnQuit });
     const seen = Store.Value("seen", {});
     const changed = ctx.CreateSignal();
 
@@ -152,6 +153,7 @@ module.exports = plugin.defineWindow((ctx) => {
             releaseNotes,
             autoCheck,
             installOnQuit,
+            defaultInstallOnQuit,
             changed,
             isDesktop,
             isMacOrWindows,

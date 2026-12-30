@@ -107,7 +107,7 @@ pub struct ImportSummary {
 #[derive(Debug, Default)]
 pub(crate) struct Deferred {
     pub state: ImportState,
-    pub official: Vec<PathBuf>,
+    pub seed: super::seed::Source,
     pub flags: u32,
     /// The cut-over groups this run settles once their files are retired.
     pub groups: u32,
@@ -132,7 +132,7 @@ struct Driver<'a> {
     conn: &'a mut Connection,
     reopen: Option<Reopen<'a>>,
     cfg: Option<&'a ImportConfig>,
-    official: &'a [PathBuf],
+    seed: &'a super::seed::Source,
     now_ms: i64,
     flags: u32,
     groups: u32,
@@ -154,7 +154,7 @@ pub(crate) fn run(
     conn: &mut Connection,
     reopen: Reopen<'_>,
     cfg: &ImportConfig,
-    official: &[PathBuf],
+    seed: &super::seed::Source,
     scratch_parent: PathBuf,
     flags: u32,
     now_ms: i64,
@@ -167,7 +167,7 @@ pub(crate) fn run(
         conn,
         reopen: Some(reopen),
         cfg: Some(cfg),
-        official,
+        seed,
         now_ms,
         flags,
         groups,
@@ -183,7 +183,7 @@ pub(crate) fn run(
     drive(&mut state, effects, &mut d);
     let flags = d.flags;
     let summary = d.summary;
-    (summary.clone(), Deferred { state, official: official.to_vec(), flags, groups, dir: Some(cfg.dir.clone()), scratch_parent: Some(scratch_parent), summary }, flags)
+    (summary.clone(), Deferred { state, seed: seed.clone(), flags, groups, dir: Some(cfg.dir.clone()), scratch_parent: Some(scratch_parent), summary }, flags)
 }
 
 /// The first frame is up: retires verified files, or seeds a fresh profile from Desktop's
@@ -191,12 +191,12 @@ pub(crate) fn run(
 /// the seed added, for the cache.
 pub(crate) fn after_first_frame(conn: &mut Connection, deferred: &mut Deferred, now_ms: i64) -> Vec<(String, String, String)> {
     let effects = machine::step(&mut deferred.state, ImportEvent::FirstFramePresented);
-    let official = std::mem::take(&mut deferred.official);
+    let seed = std::mem::take(&mut deferred.seed);
     let mut d = Driver {
         conn,
         reopen: None,
         cfg: None,
-        official: &official,
+        seed: &seed,
         now_ms,
         flags: deferred.flags,
         groups: deferred.groups,
@@ -239,7 +239,7 @@ fn drive(state: &mut ImportState, effects: Effects<ImportEffect>, d: &mut Driver
                     .unwrap_or_else(std::env::temp_dir);
                 let settle_flags = d.flags | d.groups | FLAG_SEED_SETTLED;
                 // Read by the open before the database existed (a new profile), or here.
-                let collected = d.collected.take().unwrap_or_else(|| super::seed::collect(d.official, &scratch, d.now_ms));
+                let collected = d.collected.take().unwrap_or_else(|| d.seed.collect(&scratch, d.now_ms));
                 match super::seed::commit(d.conn, collected, settle_flags, d.now_ms) {
                     super::seed::SeedOutcome::NoSource => {
                         d.flags = settle_flags;

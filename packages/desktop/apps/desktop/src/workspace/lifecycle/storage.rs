@@ -315,6 +315,11 @@ fn config() -> Option<StorageConfig> {
     // Every group of legacy files is cut over: the app reads and writes none of them.
     let groups = ImportGroup::ALL.to_vec();
     let config = StorageConfig::app(AppStorage { data: crate::dirs::data(), updates: crate::dirs::updates(), official: crate::dirs::official(), sidecar, groups, clock: crate::wall_ms })?;
+    #[cfg(windows)]
+    let config = match crate::dirs::local_profile() {
+        Some(path) => config.local_profile(path),
+        None => config,
+    };
     // SQLite's open waits for the instance claim (`claimed`); the record's raw read doesn't.
     Some(crate::glyph_masks::early(config.after_claim().on_packet(|| rune::marks::mark("storage.packet"))))
 }
