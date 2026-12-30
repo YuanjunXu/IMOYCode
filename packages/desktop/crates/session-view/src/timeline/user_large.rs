@@ -110,7 +110,8 @@ fn scan_chunk_ends(raw: &str) -> Vec<usize> {
     ends
 }
 
-fn resolve_chunks(raw: &str) -> Rc<PromptChunks> {
+fn resolve_chunks(body: &str) -> Rc<PromptChunks> {
+    let raw = body.strip_suffix("\r\n").or_else(|| body.strip_suffix('\n')).unwrap_or(body);
     let hash = crate::user_markdown::content_hash(raw);
     let len = raw.len();
     let hit = CHUNKS.with(|cell| {
@@ -155,6 +156,20 @@ fn resolve_chunks(raw: &str) -> Rc<PromptChunks> {
         crate::user_markdown::register_rest_hook();
     }
     chunks
+}
+
+fn chunk_prefix(id: &str) -> String { format!("chunk-{id}-") }
+
+/// 长消息按块挂载，先定位高亮起点所在的块。
+pub fn user_chunk_key(id: &str, text: &opencode_kit::model::ProseText, byte: usize) -> Option<String> {
+    if text.len() <= LARGE_EXPANDED_PLAIN_BYTES || crate::user_markdown::active_on_prose(text) {
+        return None;
+    }
+    text.with_str(|body| {
+        let chunks = resolve_chunks(body);
+        let row = chunks.ends.partition_point(|end| *end <= byte);
+        (row < chunks.ends.len()).then(|| format!("{}{row}", chunk_prefix(id)))
+    })
 }
 
 struct ChunkHighlights {
@@ -247,16 +262,16 @@ pub(super) fn view<S: TimelineHost>(
     ink: Color,
     (find_ver, hits): (u64, Vec<TextHighlight>),
 ) -> El {
-    let raw = body.strip_suffix("\r\n").or_else(|| body.strip_suffix('\n')).unwrap_or(body);
-    let chunks = resolve_chunks(raw);
+    let chunks = resolve_chunks(body);
+    let prefix = chunk_prefix(id);
     let highlights = ChunkHighlights::from_vec(hits);
     let font = crate::style::bubble_font(p.dark);
     let line_h = font.line_px().max(1.0);
     let pal = *p;
     let count = chunks.ends.len();
-    let version = chunk_version(chunks.hash, raw.len(), p, pending, find_ver, highlights.as_ref());
+    let version = chunk_version(chunks.hash, chunks.text.len(), p, pending, find_ver, highlights.as_ref());
     let copy_chunks = Rc::clone(&chunks);
-    let copy_rev = chunks.hash ^ (raw.len() as u64).rotate_left(17);
+    let copy_rev = chunks.hash ^ (chunks.text.len() as u64).rotate_left(17);
     col()
         .key(format!("text-{id}"))
         .w_full()
@@ -264,7 +279,7 @@ pub(super) fn view<S: TimelineHost>(
         .virtual_rows_key_with(
             count,
             line_h * CHUNK_MAX_LINES as f32,
-            |_: &S, i, emit| opencode_ui::virtual_key::emit_index_key("", i, emit),
+            move |_: &S, i, emit| opencode_ui::virtual_key::emit_index_key(&prefix, i, emit),
             move |_: &S, i| {
                 let (abs_start, slice) = chunks.shown_slice(i).unwrap_or((0, ""));
                 let mut row_el = crate::tools::plain::linked::<S>(&pal, slice, font, ink);

@@ -1,6 +1,6 @@
 import { NodeFileSystem, NodeServices } from "@effect/platform-node"
 import { Global } from "@opencode/util/global"
-import { IMOY_VERSION } from "../src/version"
+import { IMOY_ENGINE, IMOY_VERSION } from "../src/version"
 import { expect, test } from "bun:test"
 import { Console, Effect, FileSystem, Option, Scope } from "effect"
 import { Command } from "effect/cli"
@@ -44,6 +44,13 @@ test("resolution groups Effect-native lifecycle operations only for the managed 
     )
     const resolved = await runPromise(ServerConnection.resolve())
 
+    await expect(runPromise(ServerConnection.resolve({ mismatch: "error" }))).rejects.toThrow("version does not match")
+    await fs.writeFile(
+      registration,
+      JSON.stringify({ id, version: IMOY_VERSION, engine: IMOY_ENGINE, url: server.url.toString(), pid: process.pid }),
+    )
+    const matched = await runPromise(ServerConnection.resolve({ mismatch: "error" }))
+    expect(matched.endpoint.url).toBe(server.url.toString())
     expect(resolved.endpoint.url).toBe(server.url.toString())
     expect(resolved.service).toBeDefined()
     if (!resolved.service) throw new Error("Expected managed service capabilities")
@@ -51,7 +58,7 @@ test("resolution groups Effect-native lifecycle operations only for the managed 
     expect(Effect.isEffect(resolved.service.restart())).toBe(true)
     expect(await runPromise(resolved.service.reconnect())).toEqual(resolved.endpoint)
 
-    const existing = await runPromise(ServerConnection.resolve({ autostart: false }))
+    const existing = await runPromise(ServerConnection.resolve({ autostart: false, mismatch: "replace" }))
     expect(existing.endpoint.url).toBe(server.url.toString())
     expect(existing.service).toBeDefined()
 
@@ -72,7 +79,10 @@ test("service options only require a matching version when requested", async () 
 
   try {
     expect((await runPromise(ServiceConfig.options())).version).toBeUndefined()
-    expect((await runPromise(ServiceConfig.options({ checkVersion: true }))).version).toBe(IMOY_VERSION)
+    expect(await runPromise(ServiceConfig.options({ checkVersion: true }))).toMatchObject({
+      version: IMOY_VERSION,
+      engine: IMOY_ENGINE,
+    })
   } finally {
     await fs.rm(root, { recursive: true, force: true })
   }

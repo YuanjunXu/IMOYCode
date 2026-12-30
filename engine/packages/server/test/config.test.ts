@@ -99,7 +99,7 @@ it.live("updates the global shell without replacing unrelated JSONC", () =>
   }),
 )
 
-it.live("sets and clears global memory and MCP flags without replacing unrelated JSONC", () =>
+it.live("sets and clears experimental flags independently without replacing unrelated JSONC", () =>
   Effect.gen(function* () {
     const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-config-mcp-apps-")))
     const global = path.join(tmp.path, "global")
@@ -116,7 +116,7 @@ it.live("sets and clears global memory and MCP flags without replacing unrelated
       ),
     )
     const server = yield* startServer(global)
-    const patch = (experimental: { mcp_apps?: boolean | null; home_memory?: boolean | null }) =>
+    const patch = (experimental: Config.Patch["experimental"]) =>
       Effect.promise(() =>
         fetch(new URL("/api/experimental/config", server.base), {
           method: "PATCH",
@@ -152,6 +152,29 @@ it.live("sets and clears global memory and MCP flags without replacing unrelated
     expect((yield* patch({ home_memory: true })).status).toBe(204)
     expect(yield* reloadFlags()).toMatchObject({ data: { home_memory: true, mcp_apps: false } })
     expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({ mcp_apps: false, home_memory: true })
+
+    expect((yield* patch({ side_threads: true })).status).toBe(204)
+    expect(yield* reloadFlags()).toMatchObject({ data: { side_threads: true, tool_updates: false } })
+    expect((yield* patch({ tool_updates: true })).status).toBe(204)
+    expect(yield* reloadFlags()).toMatchObject({ data: { side_threads: true, tool_updates: true } })
+    expect((yield* patch({ side_threads: false })).status).toBe(204)
+    expect(yield* reloadFlags()).toMatchObject({ data: { side_threads: false, tool_updates: true } })
+    expect((yield* patch({ tool_updates: false })).status).toBe(204)
+    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({
+      home_memory: true,
+      mcp_apps: false,
+      side_threads: false,
+      tool_updates: false,
+      subagent_depth: 2,
+    })
+    expect((yield* patch({ side_threads: null, tool_updates: null })).status).toBe(204)
+    const text = yield* Effect.promise(() => fs.readFile(config, "utf8"))
+    expect(text).not.toContain("side_threads")
+    expect(text).not.toContain("tool_updates")
+    expect(text).toContain("// keep this comment")
+    expect(yield* reloadFlags()).toMatchObject({
+      data: { home_memory: true, mcp_apps: false, side_threads: false, tool_updates: false },
+    })
 
     expect((yield* patch({ mcp_apps: null, home_memory: null })).status).toBe(204)
     expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).not.toContain("home_memory")

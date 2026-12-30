@@ -40,6 +40,7 @@ use envelope::{EnvVisitor, OptEnvelope};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageStubKind {
+    SideThread,
     Assistant,
     /// A `user` or `shell` message: a turn's start (`leadingTurnNeedsParent`).
     Prompt,
@@ -104,7 +105,7 @@ fn parse_wire_page_shared_clean(bytes: Arc<Vec<u8>>) -> Result<WireMessagePage, 
         })
         .is_some()
         {
-            return Ok(WireMessagePage { messages: finalize_messages(items), stubs, next_cursor });
+            return Ok(trim_side_thread_prefix(WireMessagePage { messages: finalize_messages(items), stubs, next_cursor }));
         }
     }
     parse_wire_page_seq(text)
@@ -114,7 +115,21 @@ fn parse_wire_page_seq(text: &str) -> Result<WireMessagePage, serde_json::Error>
     let mut de = serde_json::Deserializer::from_str(text);
     let page = de.deserialize_any(PageVisitor)?;
     de.end()?;
-    Ok(page)
+    Ok(trim_side_thread_prefix(page))
+}
+
+// History is fetched newest first. The notice separates the thread from
+// the copied prefix, which is only context for the model.
+fn trim_side_thread_prefix(mut page: WireMessagePage) -> WireMessagePage {
+    if let Some(boundary) = page.stubs.iter().position(|stub| stub.kind == MessageStubKind::SideThread) {
+        let id = &page.stubs[boundary].id;
+        if let Some(index) = page.messages.iter().position(|message| message.id() == id.as_str()) {
+            page.messages.drain(..=index);
+        }
+        page.stubs.truncate(boundary);
+        page.next_cursor = None;
+    }
+    page
 }
 
 fn parse_wire_page_str(text: &str) -> Result<WireMessagePage, serde_json::Error> {
@@ -129,7 +144,7 @@ fn parse_wire_page_str(text: &str) -> Result<WireMessagePage, serde_json::Error>
         })
         .is_some()
         {
-            return Ok(WireMessagePage { messages: finalize_messages(items), stubs, next_cursor });
+            return Ok(trim_side_thread_prefix(WireMessagePage { messages: finalize_messages(items), stubs, next_cursor }));
         }
     }
     parse_wire_page_seq(text)

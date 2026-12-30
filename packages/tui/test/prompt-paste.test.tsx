@@ -30,8 +30,25 @@ async function promptApp(seed?: PromptInfo) {
       const location = { directory }
       if (url.pathname === "/api/agent") return json({ location, data: [agent("build")] })
       if (url.pathname === "/api/model") return json({ location, data: [model("Paste Model")] })
+      if (url.pathname === "/api/fs/find") return json({ location, data: [] })
+      if (url.pathname === "/api/command") return json({ location, data: [{ name: "review" }] })
+      if (url.pathname === "/api/skill")
+        return json({
+          location,
+          data: ["review", "audit"].map((id) => ({
+            id,
+            name: id,
+            description: id,
+            path: `/${id}/SKILL.md`,
+            content: "",
+          })),
+        })
       if (url.pathname === `/api/session/${sessionID}`) return json({ data: session(sessionID) })
       if (url.pathname.endsWith("/message") || url.pathname.endsWith("/inbox")) return json({ data: [], cursor: {} })
+      if (url.pathname === `/api/session/${sessionID}/command`) {
+        prompted.resolve(await request.json())
+        return new Response(null, { status: 204 })
+      }
       if (url.pathname.endsWith("/prompt")) {
         prompted.resolve(await request.json())
         return json({ data: {} })
@@ -59,6 +76,34 @@ test.each(["whole", "fragment"])("undo submits the restored %s paste chip", asyn
   await setup.waitFor(() => text() === (kind === "whole" ? "[Pasted ~4 lines] " : "[Pasted ~4 "))
   setup.mockInput.pressEnter()
   expect((await prompted).text).toBe(kind === "whole" ? `${pasted} ` : "[Pasted ~4 ")
+})
+
+test("a typed skill after a paste chip uses the expanded range and ignores skills in the paste", async () => {
+  const { setup, prompted, text } = await promptApp()
+  await using _ = setup
+  const pasted = "@audit\ntwo\nthree\nfour"
+  await setup.mockInput.pasteBracketedText(pasted)
+  await setup.waitFor(() => text() === "[Pasted ~4 lines] ")
+  await setup.mockInput.typeText("@review. ")
+  await setup.waitFor(() => text() === "[Pasted ~4 lines] @review. ")
+  setup.mockInput.pressEnter()
+  const prompt = await prompted
+  expect(prompt.text).toBe(`${pasted} @review. `)
+  expect(prompt.skills).toEqual([
+    { id: "review", mention: { text: "@review", start: pasted.length + 1, end: pasted.length + 8 } },
+  ])
+})
+
+test("a command's typed skill points into its arguments after a wide character", async () => {
+  const { setup, prompted, text } = await promptApp({ ...emptyPrompt(), text: "/review 中文 @audit。" })
+  await using _ = setup
+  await setup.waitFor(() => text() === "/review 中文 @audit。")
+  setup.mockInput.pressEscape()
+  setup.mockInput.pressEnter()
+  const command = await prompted
+  expect(command.name).toBe("review")
+  expect(command.text).toBe("中文 @audit。")
+  expect(command.skills).toEqual([{ id: "audit", mention: { text: "@audit", start: 5, end: 11 } }])
 })
 
 test("a pasted image that reuses a wide label gets a chip as wide as the label", async () => {

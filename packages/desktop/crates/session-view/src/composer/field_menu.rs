@@ -128,17 +128,7 @@ pub(super) fn pick<S: ComposerHost>(s: &mut S, id: &str, _ctx: &FieldMenuContext
         PASTE_ID => {
             s.composer_request_paste(tx);
         }
-        PASTE_PLAIN_ID => {
-            tx.read_clipboard(|s: &mut S, content, tx| {
-                if !content.text().is_empty() {
-                    let e = s.composer_edit_mut();
-                    e.paste(content.text());
-                    e.mark_edited();
-                    tx.animated();
-                    s.composer_on_change(tx);
-                }
-            });
-        }
+        PASTE_PLAIN_ID => s.composer_request_paste_plain(tx),
         _ => {}
     }
 }

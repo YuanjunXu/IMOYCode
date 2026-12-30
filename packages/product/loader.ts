@@ -16,7 +16,7 @@ const modules = [
   "packages/core/src/plugin/provider/(?:opencode|claude-agent/claude/io)",
 ]
 const templates = "packages/core/src/(?:session/runner/prompt|plugin/(?:system-prompt|command))/[a-zA-Z0-9_.-]+"
-const skills = "packages/core/src/plugin/skill/(?:opencode|opencode-api|report)\\.md"
+const skills = "packages/core/src/plugin/skill/(?:opencode|opencode-api|report|opencode/api(?:/[a-z0-9_-]+)*)\\.md"
 const engine = join(import.meta.dirname, "../../engine")
   .replaceAll("\\", "/")
   .split("/")
@@ -41,7 +41,7 @@ const imageGenerationPrompt = [
 
 function promptSource(source: string) {
   return source
-    .replaceAll("OpenCode", "IMOY")
+    .replace(/\bOpenCode\b(?! (?:Go|Console|Zen|Web Search)\b)/g, "IMOY")
     .replaceAll("You are opencode,", "You are IMOY,")
     .replaceAll("~/.config/opencode/", "~/.imoy/config/")
     .replaceAll("$XDG_CONFIG_HOME/opencode/", "$XDG_CONFIG_HOME/imoy/")

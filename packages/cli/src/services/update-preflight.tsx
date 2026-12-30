@@ -3,7 +3,7 @@
 // version-mismatched background service before the TUI attaches.
 import { createCliRenderer, RGBA, TextAttributes, type CliRenderer } from "@opentui/core"
 import { render, useTerminalDimensions } from "@opentui/solid"
-import { IMOY_VERSION } from "../version"
+import { IMOY_ENGINE, IMOY_VERSION } from "../version"
 import "@opencode/tui/component/spinner-renderable"
 import { SPINNER_FRAMES } from "@opencode/tui/component/spinner"
 import { go } from "@opencode/tui/logo"
@@ -325,25 +325,28 @@ function UpdateFooter(props: {
   const [pulse, setPulse] = createSignal(0)
   const headerFade = createFade()
   const statusSweep = createSweep()
+  const engineOnly = props.from === IMOY_VERSION
+  const product = engineOnly ? "IMOY engine" : "IMOY"
+  const target = engineOnly ? IMOY_ENGINE : IMOY_VERSION
   const runningHeader = () =>
     phrase(
-      ["IMOY", colors.muted, true],
+      [product, colors.muted, true],
       ["is updating", colors.muted],
-      ...(props.from
+      ...(props.from && !engineOnly
         ? ([
             ["from", colors.muted],
             [props.from, colors.accentDim],
           ] as const)
         : []),
       ["to", colors.muted],
-      [IMOY_VERSION, colors.accent],
+      [target, colors.accent],
     )
   const completedHeader = phrase(
-    ["IMOY", colors.muted, true],
+    [product, colors.muted, true],
     ["updated to", colors.muted],
-    [IMOY_VERSION, colors.accent],
+    [target, colors.accent],
   )
-  const pausedHeader = phrase(["IMOY", colors.muted, true], ["update paused", colors.muted])
+  const pausedHeader = phrase([product, colors.muted, true], ["update paused", colors.muted])
   const outcomeStatus = () =>
     props.outcome() === "success"
       ? [...styled("✓", colors.success), ...styled(" Ready", colors.text)]

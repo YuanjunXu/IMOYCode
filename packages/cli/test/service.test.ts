@@ -2,7 +2,7 @@ import { NodeFileSystem } from "@effect/platform-node"
 import { validateRoutes } from "@opentunnel/client/effect"
 import { Service, type Info } from "@opencode/client/effect/service"
 import { Global } from "@opencode/util/global"
-import { IMOY_VERSION } from "../src/version"
+import { IMOY_ENGINE, IMOY_VERSION } from "../src/version"
 import { expect, test } from "bun:test"
 import { Clock, Deferred, Duration, Effect, FileSystem, Queue, Schedule, Schema } from "effect"
 import { NetAddress } from "effect/net"
@@ -779,6 +779,7 @@ test.concurrent("service registration replaces a stale owner with the bound addr
     expect(await Bun.file(registration).json()).toEqual({
       id: "owner",
       version: IMOY_VERSION,
+      engine: IMOY_ENGINE,
       url: "http://127.0.0.1:4321",
       pid: process.pid,
       password: "secret",

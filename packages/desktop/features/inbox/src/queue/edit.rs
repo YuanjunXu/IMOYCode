@@ -1,10 +1,12 @@
 //! Editing a queued prompt in the composer, as Desktop's queue does (`queue.ts:70-121, 430-479`,
 //! `composer/model.ts:540-560`, `editor/interaction.ts:535-540`, `editor/editor.tsx:358-362`).
 
-use opencode_kit::client::rewrite::{edited_admission, is_composer_file, queued_text};
+use std::ops::Range;
+
+use opencode_kit::client::rewrite::{edited_admission, is_composer_file};
 use opencode_kit::client::{PathAttachment, Prompt, message_id};
 use opencode_kit::model::{self, Attachment, Delivery, PromptComment};
-use opencode_runtime::ContextFile;
+use opencode_runtime::{ContextFile, DehydratedFile};
 use opencode_ui::prompt_history::Entry;
 use rune::{Key, KeyEvent, Tx};
 
@@ -26,9 +28,47 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// Nothing to send: no words, files or paths.
+    /// 正文保留每次引用，重复附件的标记指向已有卡片。
+    pub fn reuse_attachments<'a>(
+        &mut self,
+        files: impl Iterator<Item = &'a Attachment> + Clone,
+        paths: &[PathAttachment],
+        stubs: &mut [(usize, DehydratedFile)],
+    ) {
+        self.paths.retain(|path| !paths.iter().any(|p| p.path == path.path));
+        if self.files.is_empty() { return; }
+        let mut kept = 0;
+        self.files.retain(|file| {
+            let Some(existing) = matching_file(files.clone(), file) else {
+                kept += 1;
+                return true;
+            };
+            let old = format!("attachment:{}", opencode_kit::prompt::inline_attachment_key(file));
+            for (_, key) in &mut self.entry.pills {
+                if *key == old {
+                    *key = format!("attachment:{}", opencode_kit::prompt::inline_attachment_key(existing));
+                }
+            }
+            // 未加载的附件按完整列表的下标恢复。
+            let mut slot = kept;
+            for (index, _) in &mut *stubs {
+                if *index <= slot { slot += 1; } else { *index -= 1; }
+            }
+            false
+        });
+    }
+
+    pub(super) fn same_prompt(&self, other: &Self) -> bool {
+        self.entry.text.trim() == other.entry.text.trim()
+            && self.entry.pills == other.entry.pills
+            && self.files == other.files
+            && self.paths == other.paths
+            && self.quotes == other.quotes
+    }
+
+    /// Nothing to send: no words, files, paths or quotes.
     pub fn is_empty(&self) -> bool {
-        self.entry.text.trim().is_empty() && self.files.is_empty() && self.paths.is_empty()
+        self.entry.text.trim().is_empty() && self.files.is_empty() && self.paths.is_empty() && self.quotes.is_empty()
     }
 }
 
@@ -43,12 +83,68 @@ pub struct Edit {
     pub stash: Draft,
 }
 
-/// A failed edit's words join the draft an open edit stashed (`mergePrompt`).
-pub(super) fn merge(into: &mut Draft, prompt: Draft) {
-    into.entry.text = merged_text(&into.entry.text, &prompt.entry.text);
-    into.caret = into.entry.text.len();
-    into.files.extend(prompt.files);
-    into.paths.extend(prompt.paths);
+pub fn append_shifted_pills(
+    target: &mut Vec<(Range<usize>, String)>,
+    incoming: Vec<(Range<usize>, String)>,
+    prefix_len: Option<usize>,
+    merged: &str,
+) {
+    let shift = match prefix_len {
+        Some(len) => {
+            target.retain(|(r, _)| r.end <= len);
+            len.saturating_add(2)
+        }
+        None => {
+            target.clear();
+            0
+        }
+    };
+    for (r, id) in incoming {
+        let start = r.start.saturating_add(shift);
+        let end = r.end.saturating_add(shift);
+        if merged.get(start..end).is_some() {
+            target.push((start..end, id));
+        }
+    }
+}
+
+fn matching_file<'a>(mut files: impl Iterator<Item = &'a Attachment>, file: &Attachment) -> Option<&'a Attachment> {
+    files.find(|f| f.media == file.media && f.bytes == file.bytes)
+}
+
+pub fn merge(into: &mut Draft, incoming: Draft) {
+    merge_with_stubs(into, incoming, &mut []);
+}
+
+pub fn merge_with_stubs(into: &mut Draft, mut incoming: Draft, stubs: &mut [(usize, DehydratedFile)]) {
+    incoming.reuse_attachments(into.files.iter(), &into.paths, stubs);
+    let into_blank = into.entry.text.trim_end().is_empty();
+    let incoming_blank = incoming.entry.text.trim().is_empty();
+    if into_blank {
+        if !incoming_blank {
+            let caret = incoming
+                .entry
+                .text
+                .floor_char_boundary(incoming.caret.min(incoming.entry.text.len()));
+            into.entry = incoming.entry;
+            into.caret = caret;
+        }
+    } else if !incoming_blank {
+        let prefix_len = into.entry.text.trim_end().len();
+        let merged = merged_text(&into.entry.text, &incoming.entry.text);
+        append_shifted_pills(&mut into.entry.pills, incoming.entry.pills, Some(prefix_len), &merged);
+        into.caret = merged.len();
+        into.entry.text = merged;
+    }
+    into.files.extend(incoming.files);
+    into.paths.extend(incoming.paths);
+    into.context.extend(incoming.context);
+    for q in incoming.quotes {
+        if !into.quotes.contains(&q) {
+            into.quotes.push(q);
+        }
+    }
+    into.shell |= incoming.shell;
 }
 
 /// `appendPrompt`: a paragraph break between two prompts with words; a prompt of only files adds
@@ -61,7 +157,106 @@ pub fn merged_text(draft: &str, prompt: &str) -> String {
     }
 }
 
-/// The queued prompt open in the composer of the open session.
+fn mention_range(text: &str, m: &serde_json::Value) -> Option<Range<usize>> {
+    let (start, end) = (m["start"].as_u64()?, m["end"].as_u64()?);
+    let a = opencode_kit::mention::utf16_to_byte(text, usize::try_from(start).ok()?)?;
+    let b = opencode_kit::mention::utf16_to_byte(text, usize::try_from(end).ok()?)?;
+    (a < b && m["text"].as_str().is_none_or(|t| text.get(a..b) == Some(t))).then_some(a..b)
+}
+
+fn file_uri_path(uri: &str) -> Option<String> {
+    let raw = uri.strip_prefix("file://")?;
+    if raw.is_empty() || raw.contains(['?', '#']) {
+        return None;
+    }
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%'
+            && let (Some(hi), Some(lo)) = (
+                bytes.get(i + 1).and_then(|&b| (b as char).to_digit(16)),
+                bytes.get(i + 2).and_then(|&b| (b as char).to_digit(16)),
+            )
+        {
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    let decoded = String::from_utf8(out).ok()?;
+    let is_drive = |s: &str| s.len() >= 2 && s.as_bytes()[0].is_ascii_alphabetic() && s.as_bytes()[1] == b':';
+    // 还原 Windows 盘符和 UNC 路径。
+    if let Some(rest) = decoded.strip_prefix('/') {
+        return Some(if is_drive(rest) { rest.to_owned() } else { decoded });
+    }
+    if is_drive(&decoded) {
+        return Some(decoded);
+    }
+    Some(format!("//{decoded}"))
+}
+
+pub(super) fn queued_draft(item: &model::InboxItem) -> Draft {
+    draft_from_payload(item, model::inbox_payload(&item.id).as_ref())
+}
+
+pub(super) fn draft_from_payload(item: &model::InboxItem, payload: Option<&serde_json::Value>) -> Draft {
+    let id = &item.id;
+    let text = &item.text;
+    let stored = model::user_files(id);
+    let files = if stored.is_empty() { item.files.clone() } else { stored.to_vec() };
+    let paths = opencode_kit::mention::user_path_attachments(id).to_vec();
+    let quotes = model::user_comments(id).to_vec();
+    let mut pills = Vec::new();
+    if let Some(payload) = payload {
+        let inline = model::user_file_mentions(id);
+        for file in payload["files"].as_array().into_iter().flatten() {
+            let m = &file["mention"];
+            let Some(range) = mention_range(text, m) else { continue };
+            let key = if is_composer_file(file) {
+                let Some(key) = m["start"].as_u64().and_then(|n| inline.get(&(n as usize))).cloned()
+                    .or_else(|| {
+                        let parsed = model::parse_attachment(file)?;
+                        matching_file(files.iter(), &parsed).map(opencode_kit::prompt::inline_attachment_key)
+                    })
+                else { continue };
+                format!("attachment:{key}")
+            } else {
+                let uri = file["source"]["uri"].as_str().or_else(|| file["uri"].as_str());
+                let Some(path) = uri.and_then(file_uri_path) else { continue };
+                let kind = if file["mime"] == "application/x-directory" { "reference" } else { "file" };
+                format!("{kind}:{path}")
+            };
+            pills.push((range, key));
+        }
+        for (field, key, kind) in [("agents", "name", "agent"), ("skills", "id", "skill")] {
+            for entry in payload[field].as_array().into_iter().flatten() {
+                if let Some(value) = entry[key].as_str()
+                    && let Some(range) = mention_range(text, &entry["mention"])
+                {
+                    pills.push((range, format!("{kind}:{value}")));
+                }
+            }
+        }
+    }
+    for path in &paths {
+        for m in &path.mentions {
+            if let (Some(a), Some(b)) = (
+                opencode_kit::mention::utf16_to_byte(text, m.start),
+                opencode_kit::mention::utf16_to_byte(text, m.end),
+            ) && a < b && text.get(a..b) == Some(m.text.as_str())
+            {
+                let key = opencode_kit::prompt::path_attachment_key(&path.path);
+                pills.push((a..b, format!("attachment:{key}")));
+            }
+        }
+    }
+    pills.sort_by_key(|(range, _)| range.start);
+    Draft { caret: text.len(), entry: Entry { text: text.clone(), pills }, files, paths, quotes, ..Default::default() }
+}
+
 pub fn editing(host: &dyn QueueHost) -> Option<&str> {
     let id = host.active_session_id()?;
     host.queue_ops().get(id).and_then(|q| q.editing())
@@ -106,65 +301,7 @@ pub(super) fn edit_queued_impl(host: &mut dyn QueueHost, session: &str, id: &str
         return false;
     }
     let Some(item) = host.inboxes().get(session).and_then(|i| i.queued().find(|i| i.id == id)).cloned() else { return false };
-    let loaded = match model::inbox_payload(id) {
-        Some(payload) => {
-            let text = queued_text(&payload);
-            let mut files: Vec<model::Attachment> = Vec::new();
-            let mut pills: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-            let mut by_key: std::collections::HashMap<(String, String, String), String> = std::collections::HashMap::new();
-            for f in payload["files"].as_array().into_iter().flatten().filter(|f| is_composer_file(f)) {
-                let Some(att) = model::parse_attachment(f) else { continue };
-                let payload_key = f["uri"]
-                    .as_str()
-                    .or_else(|| f["source"]["uri"].as_str())
-                    .or_else(|| f["data"].as_str())
-                    .unwrap_or("")
-                    .to_owned();
-                let dedupe_key = (att.mime.clone(), att.name.clone(), payload_key);
-                let att_key = match by_key.get(&dedupe_key) {
-                    Some(existing) => existing.clone(),
-                    None => {
-                        let k = opencode_kit::prompt::inline_attachment_key(&att);
-                        by_key.insert(dedupe_key, k.clone());
-                        files.push(att);
-                        k
-                    }
-                };
-                if let (Some(start), Some(end)) = (f["mention"]["start"].as_u64(), f["mention"]["end"].as_u64())
-                    && let (Some(a), Some(b)) = (
-                        opencode_kit::mention::utf16_to_byte(&text, start as usize),
-                        opencode_kit::mention::utf16_to_byte(&text, end as usize),
-                    )
-                    && a < b
-                    && f["mention"]["text"].as_str().is_none_or(|t| t == &text[a..b])
-                {
-                    pills.push((a..b, format!("attachment:{att_key}")));
-                }
-            }
-            let paths = opencode_kit::mention::path_attachments(&payload["metadata"]).unwrap_or_default();
-            for path_att in &paths {
-                let att_key = opencode_kit::prompt::path_attachment_key(&path_att.path);
-                for m in &path_att.mentions {
-                    if let (Some(a), Some(b)) = (
-                        opencode_kit::mention::utf16_to_byte(&text, m.start),
-                        opencode_kit::mention::utf16_to_byte(&text, m.end),
-                    ) && a < b
-                        && text.get(a..b) == Some(m.text.as_str())
-                    {
-                        pills.push((a..b, format!("attachment:{att_key}")));
-                    }
-                }
-            }
-            pills.sort_by_key(|(r, _)| r.start);
-            Draft { caret: text.len(), entry: Entry { text, pills }, files, paths, ..Default::default() }
-        }
-        None => {
-            let files = model::user_files(id);
-            let files = if files.is_empty() { item.files.clone() } else { files.to_vec() };
-            let paths = opencode_kit::mention::user_path_attachments(id).to_vec();
-            Draft { caret: item.text.len(), entry: Entry { text: item.text.clone(), pills: Vec::new() }, files, paths, ..Default::default() }
-        }
-    };
+    let loaded = queued_draft(&item);
     let event = Event::EditStart { id: id.to_owned(), reverted: host.has_staged_revert(session), draft: super::core_ops::composer_draft(host), loaded };
     super::core_ops::step_queue(host, session, event);
     host.queue_ops().get(session).and_then(|q| q.editing()) == Some(id)
@@ -216,13 +353,17 @@ pub(super) fn confirm_edit_impl(host: &mut dyn QueueHost, alternate: bool) -> Co
             .unwrap_or_default();
     }
     let inline = opencode_kit::prompt::attachment_inputs_with_mentions(host.composer_files(), &wire.attachment_mentions);
+    let draft = super::core_ops::composer_draft(host);
+    let was_empty = draft.is_empty();
+    let body = opencode_kit::prompt::path_lines(&wire.text, &refs);
     let prompt = Prompt {
-        text: opencode_kit::prompt::path_lines(&wire.text, &refs),
+        text: opencode_kit::quote::model_text(&body, &draft.quotes),
         files: wire.files.into_iter().chain(inline).collect(),
         agents: wire.agents,
         skills: wire.skills,
         display_text: Some(wire.display),
         attachments: refs,
+        comments: draft.quotes.clone(),
         ..Default::default()
     };
     let payload = model::inbox_payload(&original).unwrap_or_else(|| {
@@ -234,8 +375,6 @@ pub(super) fn confirm_edit_impl(host: &mut dyn QueueHost, alternate: bool) -> Co
         .map(|_| message_id())
         .collect();
     let first_new_id = ids.first().cloned();
-    let draft = super::core_ops::composer_draft(host);
-    let was_empty = draft.is_empty();
     let event = Event::EditConfirm {
         delivery: if alternate { Delivery::Steer } else { Delivery::Queue },
         reverted: host.has_staged_revert(&session),
@@ -383,26 +522,17 @@ fn put_draft(host: &mut dyn QueueHost, draft: Draft, focus: bool) {
     }
 }
 
-fn restored_draft(stash: Draft, current: Draft, keep: Option<Draft>) -> Draft {
-    let changed = keep.is_some_and(|k| {
-        current.entry.text.trim() != k.entry.text.trim()
-            || current.files != k.files
-            || current.paths != k.paths
-    });
-    if changed {
-        let text = merged_text(&stash.entry.text, &current.entry.text);
-        Draft {
-            caret: text.len(),
-            entry: Entry { text, pills: Vec::new() },
-            files: [stash.files, current.files].concat(),
-            paths: [stash.paths, current.paths].concat(),
-            context: stash.context,
-            quotes: stash.quotes,
-            shell: stash.shell,
-        }
-    } else {
-        stash
+pub fn merge_into_composer(host: &mut dyn QueueHost, draft: Draft) {
+    let mut active = composer_draft(host);
+    merge(&mut active, draft);
+    put_draft(host, active, true);
+}
+
+fn restored_draft(mut stash: Draft, current: Draft, keep: Option<Draft>) -> Draft {
+    if keep.is_some_and(|k| !current.same_prompt(&k)) {
+        merge(&mut stash, current);
     }
+    stash
 }
 
 /// Carries out the queue's composer effects for `session`; the others go back to the caller.
@@ -425,20 +555,8 @@ pub(super) fn apply_draft_effect(host: &mut dyn QueueHost, session: &str, effect
         Effect::Restore(r) => {
             host.set_parked_draft(session, restored_draft(r.stash, r.edited, r.keep));
         }
-        Effect::Merge { text, files, paths } if shown => {
-            let merged = merged_text(&host.composer().text, &text);
-            let caret = merged.len();
-            let composer = host.composer_mut();
-            composer.replace_text(merged);
-            composer.set_caret(caret);
-            if !opencode_ui::style::touch_controls() {
-                composer.focused = true;
-            }
-            host.extend_composer_attachments(files, paths);
-        }
-        Effect::Merge { text, files, paths } => {
-            host.merge_parked_draft(session, text, files, paths);
-        }
+        Effect::Merge(draft) if shown => merge_into_composer(host, draft),
+        Effect::Merge(draft) => host.merge_parked_draft(session, draft),
         Effect::Load(_) | Effect::Park(_) | Effect::Resume(_) => {}
         other => return Some(other),
     }

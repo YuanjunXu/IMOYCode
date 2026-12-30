@@ -390,16 +390,16 @@ impl ProjectsHost for App {
 
 impl App {
     pub(crate) fn init_used_projects(&mut self, seed: ProjectSeed) {
-        let local = catalog::local_default(self).is_some();
-        if local {
+        let aliases = catalog::local_default(self).map(|_| {
             let mut projects = std::mem::take(&mut *self.projects);
-            catalog::filter(self, &mut projects);
+            let aliases = catalog::filter(self, &mut projects);
             *self.projects = projects;
-        }
+            aliases
+        });
         let live = matches!(seed, ProjectSeed::Live(_));
         init_used_projects(self, seed);
-        if local {
-            catalog::restore_membership(self, live);
+        if let Some(aliases) = aliases {
+            catalog::restore_membership(self, live, aliases);
             if live {
                 catalog::restore_draft_directories(self);
             }
@@ -484,12 +484,15 @@ impl App {
         tx: &mut Tx,
     ) {
         catalog::register(self, &mut location, &projects);
-        catalog::filter(self, &mut projects);
+        let aliases = catalog::filter(self, &mut projects);
         let opened_dir = clean_dir(if location.directory.is_empty() { &location.project_directory } else { &location.directory });
         let opened_root = clean_dir(if location.canonical.is_empty() { &opened_dir } else { &location.canonical });
         let pid = location.project_id.clone();
         let reply_server = crate::servers::runtime::active(self).clone();
         opencode_feature_projects::apply_project_opened(self, requested, location, projects, session, tx);
+        if !aliases.is_empty() {
+            catalog::restore_membership(self, true, aliases);
+        }
         // The worktree setting only applies to a known project, which a just-added folder is from here.
         if opencode_kit::path::same(self.draft_dir(), &opened_dir) {
             self.apply_default_destination();

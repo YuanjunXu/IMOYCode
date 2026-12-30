@@ -103,11 +103,15 @@ pub(super) fn register(s: &App, location: &mut LocationInfo, projects: &[Project
     });
 }
 
-pub(crate) fn filter(s: &App, projects: &mut Vec<Project>) {
-    let Some(default) = local_default(s) else { return };
+pub(crate) type ProjectAliases = FxHashMap<String, String>;
+
+pub(crate) fn filter(s: &App, projects: &mut Vec<Project>) -> ProjectAliases {
+    let mut aliases = ProjectAliases::default();
+    let Some(default) = local_default(s) else { return aliases };
     let state = storage::json(GLOBAL, "server").unwrap_or_default();
     let mut wanted = FxHashMap::default();
-    if let Some(dirs) = state.get(ADDED).and_then(Value::as_object) {
+    let added = state.get(ADDED).and_then(Value::as_object);
+    if let Some(dirs) = added {
         for (id, path) in dirs {
             if let Some(dir) = path.as_str().filter(|d| !d.is_empty()) {
                 wanted.insert(same_directory_key(dir), (Some(id), dir));
@@ -117,6 +121,15 @@ pub(crate) fn filter(s: &App, projects: &mut Vec<Project>) {
     wanted.insert(same_directory_key(default), (None, default));
     projects.retain_mut(|p| {
         let Some((id, _)) = wanted.remove(&same_directory_key(&p.directory)) else { return false };
+        if let Some(old) = id.filter(|old| old.as_str() != p.id) {
+            // 多个本地目录共用仓库 ID 时，保持目录各自独立。
+            if added.is_some_and(|dirs| dirs.contains_key(&p.id)) {
+                p.id = synthetic_project_id(&same_directory_key(&p.directory));
+            }
+            if old != &p.id {
+                aliases.insert(old.clone(), p.id.clone());
+            }
+        }
         if id.is_none() {
             name_default(p);
         }
@@ -136,6 +149,18 @@ pub(crate) fn filter(s: &App, projects: &mut Vec<Project>) {
         }
         projects.push(project);
     }
+    aliases
+}
+
+fn save_aliases(aliases: ProjectAliases) {
+    storage::update(GLOBAL, "server", |state| {
+        let Some(dirs) = state.get_mut(ADDED).and_then(Value::as_object_mut) else { return };
+        for (old, next) in aliases {
+            if !dirs.contains_key(&next) && let Some(dir) = dirs.remove(&old) {
+                dirs.insert(next, dir);
+            }
+        }
+    });
 }
 
 pub(crate) fn accept_update(s: &App, project: &mut Project) -> bool {
@@ -149,19 +174,30 @@ pub(crate) fn accept_update(s: &App, project: &mut Project) -> bool {
     true
 }
 
-pub(crate) fn restore_membership(s: &mut App, live: bool) {
+pub(crate) fn restore_membership(s: &mut App, live: bool, aliases: ProjectAliases) {
     let Some(default) = local_default(s) else { return };
     let projects = &*s.projects;
     let state = &mut s.project_state;
     let before = (state.used.len(), state.closed.len());
+    // 先按已登记目录迁移 ID，再按关闭状态去重，避免重新显示已关闭的项目。
+    if !aliases.is_empty() {
+        for id in state.used.iter_mut().chain(state.closed.iter_mut()) {
+            if let Some(next) = aliases.get(id) {
+                id.clone_from(next);
+            }
+        }
+    }
     let mut visible: FxHashSet<&str> = projects.iter().map(|p| p.id.as_str()).collect();
     let permanent = projects.iter().find(|p| same_directory(&p.directory, default)).map(|p| p.id.as_str());
     state.closed.retain(|id| Some(id.as_str()) != permanent && visible.remove(id.as_str()));
     state.used.retain(|id| visible.remove(id.as_str()));
-    let changed = !visible.is_empty() || before != (state.used.len(), state.closed.len());
+    let changed = !aliases.is_empty() || !visible.is_empty() || before != (state.used.len(), state.closed.len());
     state.used.extend(projects.iter().filter(|p| visible.contains(p.id.as_str())).map(|p| p.id.clone()));
-    if live && changed && !storage::seed_deferred() {
+    if live && changed && s.persists() && !storage::seed_deferred() {
         opencode_feature_projects::save_used_projects(s);
+        if !aliases.is_empty() {
+            save_aliases(aliases);
+        }
     }
 }
 

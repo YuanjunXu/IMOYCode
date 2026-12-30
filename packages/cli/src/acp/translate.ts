@@ -56,6 +56,8 @@ export type TurnState = {
   /** Background shells that will wake their session, with the inbox ID of their notice once it is queued. */
   readonly shells: ReadonlyMap<string, string | undefined>
   readonly asks: ReadonlySet<string>
+  /** 记录每段已发送的内容，用于结束时补齐缺失的尾部。 */
+  readonly streamed: ReadonlyMap<string, string>
   readonly finish?: SessionMessage.Assistant["finish"]
   readonly usage?: { readonly turn: TokenUsage.Info; readonly last: TokenUsage.Info }
   readonly stepError?: SessionError.Error
@@ -93,6 +95,7 @@ export const initial: TurnState = {
   openChildren: new Set(),
   shells: new Map(),
   asks: new Set(),
+  streamed: new Map(),
 }
 
 export function fold(state: TurnState, event: OpenCodeEvent, ctx: TurnContext): Folded {
@@ -139,7 +142,15 @@ export function fold(state: TurnState, event: OpenCodeEvent, ctx: TurnContext): 
     return { state: started ? { ...settled, started: true } : settled, outputs: [] }
   }
   if (!child && !state.started) return { state, outputs: [] }
-  return child ? childEvent(state, event, ctx, child) : rootEvent(state, event, ctx)
+  const result = child ? childEvent(state, event, ctx, child) : rootEvent(state, event, ctx)
+  if (
+    event.type === "session.execution.succeeded" ||
+    event.type === "session.execution.interrupted" ||
+    event.type === "session.execution.failed"
+  ) {
+    return { ...result, state: clearStreamed(result.state, sessionID) }
+  }
+  return result
 }
 
 /** Whether work that outlives the turn, such as a background child or shell, can still wake the session. */
@@ -189,7 +200,11 @@ export function response(state: TurnState, sessionID: string, terminal: Terminal
 export function abandon(state: TurnState, ctx: TurnContext): Folded {
   const compaction = state.compactions.get(ctx.sessionID)
   return {
-    state: { ...state, tools: new Map(), compactions: without(state.compactions, ctx.sessionID) },
+    state: {
+      ...clearStreamed(state, ctx.sessionID),
+      tools: new Map(),
+      compactions: without(state.compactions, ctx.sessionID),
+    },
     outputs: [
       ...[...state.tools.values()].flatMap((tool) =>
         route(ctx, state.children.get(tool.sessionID), {
@@ -214,6 +229,44 @@ export function abandon(state: TurnState, ctx: TurnContext): Folded {
 
 export function reasoningMessageID(messageID: string, ordinal: number) {
   return `${messageID}:reasoning:${ordinal}`
+}
+
+// 第一段沿用消息 ID，后续文本单独编号。
+export function textMessageID(messageID: string, ordinal: number) {
+  return ordinal === 0 ? messageID : `${messageID}:text:${ordinal}`
+}
+
+type PartEvent = Extract<
+  OpenCodeEvent,
+  { type: "session.text.delta" | "session.text.ended" | "session.reasoning.delta" | "session.reasoning.ended" }
+>
+
+function partKey(event: PartEvent) {
+  const kind = event.type.startsWith("session.text.") ? "text" : "reasoning"
+  return `${event.data.sessionID}:${kind}:${event.data.assistantMessageID}:${event.data.ordinal}`
+}
+
+// 中断时可能没有结束快照，仍在运行的子会话需要保留已发送内容。
+function clearStreamed(state: TurnState, sessionID: string): TurnState {
+  if (!state.streamed.size) return state
+  const prefix = sessionID + ":"
+  const streamed = new Map(state.streamed)
+  for (const key of streamed.keys()) if (key.startsWith(prefix)) streamed.delete(key)
+  return streamed.size === state.streamed.size ? state : { ...state, streamed }
+}
+
+function partChunk(event: PartEvent, text: string): SessionUpdate {
+  return event.type.startsWith("session.text.")
+    ? {
+        sessionUpdate: "agent_message_chunk",
+        messageId: textMessageID(event.data.assistantMessageID, event.data.ordinal),
+        content: { type: "text", text },
+      }
+    : {
+        sessionUpdate: "agent_thought_chunk",
+        messageId: reasoningMessageID(event.data.assistantMessageID, event.data.ordinal),
+        content: { type: "text", text },
+      }
 }
 
 function childCreated(state: TurnState, event: CreatedEvent, ctx: TurnContext): Folded {
@@ -321,23 +374,27 @@ function sessionEvent(state: TurnState, event: OpenCodeEvent, ctx: TurnContext, 
       return { state, outputs: update ? send(update) : [] }
     }
     case "session.text.delta":
+    case "session.reasoning.delta": {
+      const key = partKey(event)
       return {
-        state,
-        outputs: send({
-          sessionUpdate: "agent_message_chunk",
-          messageId: event.data.assistantMessageID,
-          content: { type: "text", text: event.data.delta },
-        }),
+        state: {
+          ...state,
+          streamed: new Map(state.streamed).set(key, (state.streamed.get(key) ?? "") + event.data.delta),
+        },
+        outputs: send(partChunk(event, event.data.delta)),
       }
-    case "session.reasoning.delta":
+    }
+    case "session.text.ended":
+    case "session.reasoning.ended": {
+      // 已发送内容无法撤回，仅补发前缀一致的增量。
+      const key = partKey(event)
+      const streamed = state.streamed.get(key) ?? ""
+      const missing = event.data.text.startsWith(streamed) ? event.data.text.slice(streamed.length) : ""
       return {
-        state,
-        outputs: send({
-          sessionUpdate: "agent_thought_chunk",
-          messageId: reasoningMessageID(event.data.assistantMessageID, event.data.ordinal),
-          content: { type: "text", text: event.data.delta },
-        }),
+        state: { ...state, streamed: without(state.streamed, key) },
+        outputs: missing ? send(partChunk(event, missing)) : [],
       }
+    }
     case "session.tool.input.started":
       return {
         state: {
@@ -501,6 +558,7 @@ function recordStep(state: TurnState, tokens: TokenUsage.Info): TurnState {
 }
 
 function without<K, V>(map: ReadonlyMap<K, V>, key: K) {
+  if (!map.has(key)) return map
   const next = new Map(map)
   next.delete(key)
   return next

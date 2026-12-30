@@ -13,6 +13,7 @@
 mod bytes;
 pub mod fork;
 pub mod message_nav;
+mod prompts;
 pub mod rewind;
 
 pub use fork::{FORK_OVERLAY_ID, ForkHost, ForkModal, ForkState, ForkableMessage};

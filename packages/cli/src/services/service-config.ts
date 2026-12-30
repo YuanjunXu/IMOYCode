@@ -1,9 +1,9 @@
 import { Global } from "@opencode/util/global"
-import { IMOY_CHANNEL, IMOY_VERSION } from "../version"
+import { IMOY_CHANNEL, IMOY_ENGINE, IMOY_VERSION } from "../version"
 import { Hash } from "@opencode/util/hash"
 import { Service } from "@opencode/client/effect/service"
 import { OpenCode } from "@opencode/client/promise"
-import { Effect, FileSystem, Option, Result, Schedule, Schema } from "effect"
+import { Effect, FileSystem, Option, Result, Schedule, Schema, SchemaIssue } from "effect"
 import { randomBytes } from "crypto"
 import path from "path"
 import { selfCommand } from "../util/process"
@@ -165,6 +165,7 @@ export const options = Effect.fnUntraced(function* (input: { readonly checkVersi
   return {
     file: yield* registrationFile(),
     version: input.checkVersion ? IMOY_VERSION : undefined,
+    engine: input.checkVersion ? IMOY_ENGINE : undefined,
     env: processEnv((yield* read()).env),
     command: [...selfCommand(), "serve", "--service"],
   }
@@ -210,7 +211,16 @@ export const read = Effect.fn("cli.service-config.read")(function* () {
   if (Result.isSuccess(info)) return info.success
   const legacy = decodeLegacy(text)
   if (Option.isNone(legacy)) {
-    return yield* new InvalidError({ path: configFile, issue: info.failure.message })
+    // 校验错误可能包含整段配置，只报告已知字段。
+    const { issues } = SchemaIssue.makeFormatterStandardSchemaV1()(info.failure.issue)
+    const fields = new Set(
+      issues.flatMap(({ path }) => {
+        const key = path?.[0]
+        return typeof key === "string" && Object.hasOwn(Info.fields, key) ? [JSON.stringify([key])] : []
+      }),
+    )
+    const issue = fields.size ? "Invalid value at " + [...fields].join(", ") : "Expected a JSON service configuration"
+    return yield* new InvalidError({ path: configFile, issue })
   }
   // Repair the file in place so every reader sees the same route.
   const { remote: enabled, ...rest } = legacy.value

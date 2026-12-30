@@ -112,24 +112,37 @@ fn rank_with_host(
         });
         kept.push((is_message, fallback));
     }
+    let snippets = fulltext::SnippetQuery::new(query);
     fulltext::rank(&hits, query, host.now_ms(), 1)
         .into_iter()
-        .filter_map(|r| {
+        .map(|r| {
             let hit = &mut hits[r.hit];
-            let snippet = fulltext::snippet(&hit.body, query, SNIPPET)?;
+            let snippet = snippets.snippet(&hit.body, SNIPPET)
+                .unwrap_or_else(|| leading_snippet(&hit.body, SNIPPET));
             let (is_message, fallback) = &mut kept[r.hit];
             let message = if *is_message { hit.entity.take() } else { None };
-            Some(Row {
+            Row {
                 session: std::mem::take(&mut hit.session),
                 kind: hit.kind,
                 message,
                 snippet,
                 more: r.more,
                 fallback: fallback.take(),
-            })
+            }
         })
         .take(ROWS)
         .collect()
+}
+
+// 受读取上限或 Markdown 清理影响时仍保留已命中的会话。
+fn leading_snippet(body: &str, width: usize) -> fulltext::Snippet {
+    let end = body.char_indices().nth(width).map_or(body.len(), |(i, _)| i);
+    fulltext::Snippet {
+        text: body[..end].to_owned(),
+        marks: Vec::new(),
+        cut_before: false,
+        cut_after: end < body.len(),
+    }
 }
 
 /// Stored row `h`'s session when the list doesn't have it: as a tab saved it (its title and

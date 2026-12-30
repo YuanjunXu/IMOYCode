@@ -117,12 +117,19 @@ pub(super) fn render_virtual_row_inner(
             build()
         }
     });
-    wrap_virtual_row_shell(
+    let table = prep.row_meta.table_piece().is_some();
+    // 相邻表格宽度不同时，窄表最多滚到自己的最后一列。
+    let inner = match ctx.prose {
+        Some(column) if table => inner.sticky_left(column.inset),
+        _ => inner,
+    };
+    let shell = wrap_virtual_row_shell(
         inner,
         prep.row_meta.top_margin,
         row_yh,
         Rc::clone(args.heights),
         ctx.env_stamp,
         row_idx,
-    )
+    );
+    if table { shell } else { ctx.prose(shell) }
 }

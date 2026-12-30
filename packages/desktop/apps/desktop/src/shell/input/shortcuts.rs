@@ -257,7 +257,11 @@ pub(crate) fn dispatch_shortcut(
         return true;
     }
     if tx.focused().is_some() && Bind::PastePlain.matches_tx(ev, tx) {
-        tx.request_paste();
+        if tx.focused() == Some("prompt") && s.composer.focused {
+            crate::type_to_compose::request_paste_plain(s, true, tx);
+        } else {
+            tx.request_paste();
+        }
         return true;
     }
     if let Some(forward) = crate::history::bracket(ev, tx) {

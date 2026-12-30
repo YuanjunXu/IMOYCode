@@ -45,12 +45,14 @@ pub fn message_created(m: &Message) -> Option<i64> {
     }
 }
 
-/// Decodes a 48-bit millisecond ULID timestamp from `id` (after stripping an optional `"msg_"` or
-/// `"evt_"` prefix), validating all 26 Crockford Base32 characters and the `<= '7'` leading digit.
+/// 服务端十六进制前缀偶尔也符合 ULID 格式，误解码会越过撤回边界。
 pub(in crate::model) fn ulid_timestamp_ms(id: &str) -> Option<i64> {
     let body = id.strip_prefix("msg_").or_else(|| id.strip_prefix("evt_")).unwrap_or(id);
     let bytes = body.as_bytes();
     if bytes.len() != 26 || !(b'0'..=b'7').contains(&bytes[0]) {
+        return None;
+    }
+    if bytes[..12].iter().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         return None;
     }
     let mut ts: u64 = 0;

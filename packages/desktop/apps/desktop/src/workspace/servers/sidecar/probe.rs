@@ -18,6 +18,8 @@ pub(super) struct Info {
     pub(super) id: Option<String>,
     #[serde(default)]
     pub(super) version: Option<String>,
+    #[serde(default)]
+    pub(super) engine: Option<String>,
     pub(super) url: String,
     pub(super) pid: u32,
     #[serde(default)]
@@ -95,7 +97,8 @@ pub(super) fn auth_header(password: Option<&str>) -> Option<String> {
 
 /// same() (`packages/client/src/service-probe.ts:44-46`).
 pub(super) fn same_info(left: &Info, right: &Info) -> bool {
-    left.id == right.id && left.version == right.version && left.url == right.url && left.pid == right.pid
+    left.id == right.id && left.version == right.version && left.engine == right.engine
+        && left.url == right.url && left.pid == right.pid
 }
 
 pub(super) fn same_registration(left: &Info, right: &Info) -> bool {
@@ -103,9 +106,9 @@ pub(super) fn same_registration(left: &Info, right: &Info) -> bool {
 }
 
 /// matchesVersion() (`packages/client/src/service-version.ts:3-8`).
-pub(super) fn matches_version(version: Option<&str>, required: Option<&str>) -> bool {
+pub(super) fn matches_version(version: Option<&str>, info: &Info, required: Option<&str>) -> bool {
     let Some(req) = required else { return true };
-    version == Some(req)
+    version == Some(req) && option_env!("IMOY_RUNE_ENGINE_VERSION").is_none_or(|tag| info.engine.as_deref() == Some(tag))
 }
 
 pub(super) const ERR_INCOMPATIBLE_PROTOCOL: &str =
@@ -114,7 +117,7 @@ pub(super) const ERR_START_FAILED: &str = "Background service failed to start";
 
 /// decide() (`packages/client/src/service-probe.ts:22-32`).
 pub(super) fn decide(service: &LocalService, required_version: Option<&str>) -> Decision {
-    if !matches_version(service.version.as_deref(), required_version) {
+    if !matches_version(service.version.as_deref(), &service.info, required_version) {
         let pty = if service.state == ServiceState::Ready { PtyMode::Handoff } else { PtyMode::Clear };
         return Decision::Replace { pty };
     }
@@ -137,7 +140,7 @@ pub(super) fn registration_matches(
     required_version: &str,
 ) -> bool {
     let Some(info) = read_info(file) else { return false };
-    if !matches_version(info.version.as_deref(), Some(required_version)) {
+    if !matches_version(info.version.as_deref(), &info, Some(required_version)) {
         return false;
     }
     if auth_header(info.password.as_deref()).as_deref() != auth {

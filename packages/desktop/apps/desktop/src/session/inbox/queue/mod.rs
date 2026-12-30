@@ -325,10 +325,6 @@ impl QueueHost for App {
     fn take_composer_files(&mut self) -> Vec<Attachment> { std::mem::take(&mut self.composer_ext.attach.files) }
     fn composer_paths(&self) -> &[PathAttachment] { &self.composer_ext.attach.paths }
     fn extend_composer_paths(&mut self, paths: Vec<PathAttachment>) { self.composer_ext.attach.paths.extend(paths); }
-    fn extend_composer_attachments(&mut self, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
-        self.composer_ext.attach.files.extend(files);
-        self.composer_ext.attach.paths.extend(paths);
-    }
     fn set_composer_attachments(&mut self, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
         self.composer_ext.attach.files = files;
         self.composer_ext.attach.paths = paths;
@@ -352,7 +348,7 @@ impl QueueHost for App {
     fn clear_line_comments(&mut self, session: &str) { App::clear_line_comments(self, session); }
     fn composer_holds_session(&self, session: &str) -> bool { drafts::composer_holds_session(self, session) }
     fn set_parked_draft(&mut self, session: &str, draft: machine::Draft) { drafts::set_parked_draft(self, session, draft); }
-    fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) { drafts::merge_parked_draft(self, session, text, files, paths); }
+    fn merge_parked_draft(&mut self, session: &str, draft: machine::Draft) { drafts::merge_parked_draft(self, session, draft); }
     fn edit_wire(&self) -> EditWire {
         let wire = self.mention_wire();
         EditWire { text: wire.text, display: wire.display, agents: wire.agents, skills: wire.skills, files: wire.files, attachment_mentions: wire.attachment_mentions }

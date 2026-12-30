@@ -143,7 +143,7 @@ pub enum QueueReply {
         result: Result<(), Option<WireError>>,
         guard: super::restore::RestoreGuard,
         listed: Listing,
-        removed: super::Removed,
+        removed: Box<super::Removed>,
     },
 }
 
@@ -237,7 +237,7 @@ pub(super) fn apply_rewrite_reply_impl(host: &mut dyn QueueHost, reply: QueueRep
                 super::core_ops::retire_restores(sf);
             }
             super::core_ops::apply_listing(listed, host, &session);
-            super::restore::apply_restored(host, &session, &id, result, removed);
+            super::restore::apply_restored(host, &session, &id, result, *removed);
             if let Some(sf) = host.send_failed_mut() {
                 super::core_ops::pump_outbox(sf);
             }
@@ -273,10 +273,19 @@ pub(super) fn run_queue_op(host: &mut dyn QueueHost, session: &str, attempt: Att
         super::step_queue(host, session, Event::NoOp { attempt, now });
         return;
     }
+    // 取消事件可能先于 HTTP 回执到达。
+    if matches!(operation, Operation::Remove { .. } | Operation::Delete { .. })
+        && let Some(inbox) = host.inboxes().get(session)
+        && let Some(item) = inbox.items.iter().find(|it| it.id == id)
+    {
+        let at = inbox.queued().position(|it| it.id == id).unwrap_or(0);
+        let snapshot = super::Removed::capture(item, at);
+        super::core_ops::note_admitted_pose(host, session, attempt, AdmittedPose::Removal(std::sync::Arc::new(snapshot)));
+    }
     let write = match &operation {
         Operation::Steer { .. } => Write::Deliver { session: s, item: id, delivery: Delivery::Steer },
         Operation::Requeue { .. } => Write::Deliver { session: s, item: id, delivery: Delivery::Queue },
-        Operation::Remove { .. } | Operation::Undo { .. } | Operation::Delete { .. } => Write::Cancel { session: s, item: id },
+        Operation::Remove { .. } | Operation::Delete { .. } | Operation::Undo { .. } => Write::Unqueue { session: s, item: id },
         Operation::Edit(_) | Operation::First { .. } | Operation::Reorder { .. } => unreachable!(),
     };
     if host.is_fixture() {
@@ -415,6 +424,7 @@ pub(super) fn run_rewrite_impl(host: &mut dyn QueueHost, session: &str, attempt:
 pub(super) fn apply_rollback(host: &mut dyn QueueHost, session: &str, pose: AdmittedPose) {
     let delivered = |h: &dyn QueueHost, id: &str| h.transcripts().get(session).is_some_and(|t| t.contains_id(id));
     match pose {
+        AdmittedPose::Removal(_) => {}
         AdmittedPose::Delivery { id, previous, mutation_rev, revert_steer } => {
             if delivered(host, &id) {
                 if let Some(inbox) = host.inboxes_mut().get_mut(session) {
@@ -527,9 +537,11 @@ fn remap_fixture_queued_edit(inbox: &mut opencode_kit::model::Inbox, e: &EditOp)
             }
         });
         if old == next {
+            if *old == e.original {
+                opencode_kit::model::set_user_comments(next, e.prompt.quotes.clone());
+            }
             continue;
         }
-        let had_payload = opencode_kit::model::inbox_payload(old).is_some();
         let comments = opencode_kit::model::user_comments(old).to_vec();
         if *old == e.original {
             let _ = opencode_kit::model::parse_inbox_item(&serde_json::json!({
@@ -539,8 +551,8 @@ fn remap_fixture_queued_edit(inbox: &mut opencode_kit::model::Inbox, e: &EditOp)
                 "payload": e.admission,
             }));
             opencode_kit::mention::set_user_path_attachments(next, e.prompt.paths.clone());
-            if !had_payload && !comments.is_empty() {
-                opencode_kit::model::set_user_comments(next, comments);
+            if !e.prompt.quotes.is_empty() && opencode_kit::model::user_comments(next).is_empty() {
+                opencode_kit::model::set_user_comments(next, e.prompt.quotes.clone());
             }
         } else {
             let files = opencode_kit::model::user_files(old).to_vec();
@@ -563,10 +575,7 @@ fn remap_fixture_queued_edit(inbox: &mut opencode_kit::model::Inbox, e: &EditOp)
                 opencode_kit::model::set_user_comments(next, comments);
             }
         }
-        opencode_kit::model::forget_inbox_payload(old);
-        opencode_kit::model::set_user_files(old, Vec::new());
-        opencode_kit::mention::set_user_path_attachments(old, Vec::new());
-        opencode_kit::model::set_user_comments(old, Vec::new());
+        super::restore::forget_cancelled(old);
     }
 }
 
@@ -574,10 +583,7 @@ fn optimistic_steer_edit(host: &mut dyn QueueHost, session: &str, e: &EditOp, re
     let id = &e.moved_id;
     opencode_kit::model::set_user_files(id, e.prompt.files.clone());
     opencode_kit::mention::set_user_path_attachments(id, e.prompt.paths.clone());
-    let comments = opencode_kit::model::user_comments(&e.original).to_vec();
-    if !comments.is_empty() {
-        opencode_kit::model::set_user_comments(id, comments);
-    }
+    opencode_kit::model::set_user_comments(id, e.prompt.quotes.clone());
     let rev = {
         let inbox = host.inboxes_mut().entry(session.to_owned()).or_default();
         if remove_original {

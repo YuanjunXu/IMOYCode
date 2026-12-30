@@ -10,8 +10,161 @@ import {
 import type { FileDiffInfo, FormInfo, PermissionRequest, SessionInfo } from "@opencode/client"
 import type { Config } from "../src/config"
 import { createAppFixture } from "./fixture/app"
-import { directory, json } from "./fixture/tui-client"
+import { directory, json, type FetchHandler } from "./fixture/tui-client"
 import { tmpdir } from "./fixture/fixture"
+
+test.each(["off", "missing", "legacy", "changed"] as const)(
+  "/btw keeps one-shot answers when side_threads is %s",
+  async (mode) => {
+    await using state = await tmpdir()
+    const questions: string[] = []
+    const side: string[] = []
+    await using setup = await createSessionFixture(state.path, {
+      fetch: async (url, request, session) => {
+        if (url.pathname === "/api/experimental/flag")
+          return mode === "legacy"
+            ? new Response(null, { status: 404 })
+            : json({
+                location: session.location,
+                data: mode === "missing" ? {} : { side_threads: mode === "changed" && !side.includes("POST") },
+              })
+        if (url.pathname.endsWith("/side")) {
+          side.push(request.method)
+          if (request.method === "GET") return json({ data: [] })
+          return json(
+            { _tag: "InvalidRequestError", kind: "side_threads_disabled", message: "Disabled" },
+            { status: 400 },
+          )
+        }
+        if (url.pathname === `/api/session/${session.id}/generate`) {
+          questions.push((await request.json()).prompt)
+          return json({ data: { text: "One shot answer" } })
+        }
+      },
+    })
+    await ready(setup)
+    await setup.mockInput.typeText("/btw old question")
+    await setup.flush()
+    setup.mockInput.pressEnter()
+    await setup.waitForFrame((frame) => frame.includes("One shot answer"), { maxPasses: 120 })
+    expect(questions).toEqual([expect.stringMatching(/old question$/)])
+    if (mode === "changed") expect(side.filter((method) => method === "POST")).toEqual(["POST"])
+    else expect(side).toEqual([])
+    expect(setup.requests.prompt).toEqual([])
+  },
+  30_000,
+)
+
+test("/side leaves an existing project command in control", async () => {
+  await using state = await tmpdir()
+  const commands: unknown[] = []
+  await using setup = await createSessionFixture(state.path, {
+    fetch: async (url, request, session) => {
+      if (url.pathname === "/api/command") return json({ location: session.location, data: [{ name: "side" }] })
+      if (url.pathname === `/api/session/${session.id}/model`) return new Response(null, { status: 204 })
+      if (url.pathname === `/api/session/${session.id}/command`) {
+        commands.push(await request.json())
+        return new Response(null, { status: 204 })
+      }
+    },
+  })
+  await ready(setup)
+  await setup.mockInput.typeText("/side user task")
+  setup.mockInput.pressEnter()
+  await setup.waitFor(() => commands.length === 1, { maxPasses: 120 })
+  expect(commands[0]).toMatchObject({ name: "side", text: "user task" })
+})
+
+test.each(["/btw", "/side"])("%s opens a side thread and sends follow-ups there", async (command) => {
+  await using state = await tmpdir()
+  const id = `ses_side_${crypto.randomUUID()}`
+  const questions: unknown[] = []
+  const prompts: unknown[] = []
+  const decisions: unknown[] = []
+  await using setup = await createSessionFixture(state.path, {
+    fetch: async (url, request, session) => {
+      const thread = {
+        ...session,
+        id,
+        title: "Side question",
+        fork: { sessionID: session.id, boundary: { type: "through", messageID: "msg_panel_11" } },
+      } satisfies SessionInfo
+      if (url.pathname === "/api/experimental/flag")
+        return json({ location: session.location, data: { side_threads: true } })
+      if (url.pathname === `/api/experimental/session/${session.id}/side`) {
+        if (request.method === "GET") return json({ data: questions.length ? [thread] : [] })
+        questions.push(await request.json())
+        return json({ data: thread })
+      }
+      if (url.pathname === `/api/session/${id}`) return json({ data: thread })
+      if (url.pathname === `/api/session/${id}/message`)
+        return json({
+          data: [
+            { id: "msg_side_3", type: "user", text: "Side transcript", time: { created: 3 } },
+            {
+              id: "msg_side_2",
+              type: "synthetic",
+              text: "Marker",
+              metadata: { notice: "side-thread" },
+              time: { created: 2 },
+            },
+            { id: "msg_side_1", type: "user", text: "Copied context", time: { created: 1 } },
+          ],
+          cursor: {},
+        })
+      if (url.pathname === `/api/session/${id}/permission/per_handoff/reply`) {
+        decisions.push(await request.json())
+        return new Response(null, { status: 204 })
+      }
+      if (url.pathname === `/api/session/${id}/prompt`) {
+        prompts.push(await request.json())
+        return json({ data: {} })
+      }
+      if (url.pathname === `/api/session/${id}/model`) return new Response(null, { status: 204 })
+      if (["inbox", "permission", "form"].some((part) => url.pathname === `/api/session/${id}/${part}`))
+        return json({ data: [] })
+    },
+  })
+  await ready(setup)
+  await setup.mockInput.typeText(`${command} side question`)
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("Side transcript"), { maxPasses: 120 })
+  expect(setup.captureCharFrame()).not.toContain("Copied context")
+  expect(questions).toEqual([{ question: "side question" }])
+  await setup.flush()
+  await setup.mockInput.typeText("follow up")
+  await setup.flush()
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame(() => prompts.length > 0, { maxPasses: 120 })
+  expect(JSON.stringify(prompts)).toContain("follow up")
+  expect(setup.requests.prompt).toEqual([])
+  await setup.mockInput.typeText("/btw ")
+  await setup.flush()
+  setup.mockInput.pressEnter()
+  await setup.waitForFrame((frame) => frame.includes("New question") && frame.includes("Side question"))
+  expect(questions).toHaveLength(1)
+  setup.mockInput.pressEscape()
+  await setup.flush()
+  setup.events.emit({
+    id: "evt_handoff",
+    created: Date.now(),
+    type: "permission.asked",
+    location: { directory },
+    data: {
+      id: "per_handoff",
+      sessionID: id,
+      action: "handoff",
+      resources: ["*"],
+      metadata: { message: "Use the proposed timeout", required: true },
+    },
+  })
+  await setup.waitForFrame((frame) => frame.includes("Use the proposed timeout"))
+  expect(decisions).toEqual([])
+  setup.mockInput.pressEnter()
+  await setup.waitFor(() => decisions.length === 1, { maxPasses: 120 })
+  expect(decisions).toEqual([{ decision: "once" }])
+  expect(setup.requests.permission).toEqual([])
+})
 
 test("/diff focuses the production session panel without sending typing to the prompt", async () => {
   await using state = await tmpdir()
@@ -555,6 +708,7 @@ async function createSessionFixture(
     tabs?: Config.Info["tabs"]
     diffs?: Config.Info["diffs"]
     keybinds?: Config.Info["keybinds"]
+    fetch?: (url: URL, request: Request, session: SessionInfo) => ReturnType<FetchHandler>
     permission?: boolean
     form?: boolean
   } = {},
@@ -614,6 +768,8 @@ async function createSessionFixture(
       keybinds: { "diff.open": "f6", ...input.keybinds },
     },
     fetch: async (url, request) => {
+      const response = await input.fetch?.(url, request, session)
+      if (response) return response
       if (url.pathname === "/api/location") return json(location)
       if (url.pathname === "/api/fs/list") return json({ location, data: [] })
       if (url.pathname === "/api/agent")

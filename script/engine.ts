@@ -1,12 +1,26 @@
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import pin from "../engine/upstream.json"
 import { git, pinned, release, root, upstream } from "./lib/upstream"
+import { temporary } from "./maintenance/workspace"
 
 const paths = ["LICENSE", ...pin.packages.map((name) => "packages/" + name)]
+const engine = resolve(root, "engine")
+const diff = ["diff", "--binary", "--no-ext-diff", "--no-renames"]
 
-function digest(entries: string[]) {
+function digest(tree: Buffer) {
+  const entries = tree
+    .toString()
+    .split("\0")
+    .filter(Boolean)
+    .map((row) => {
+      const [meta, file] = row.split("\t")
+      if (!/^100(644|755) blob /.test(meta) || !paths.some((base) => file === base || file.startsWith(base + "/"))) {
+        throw new Error("需要手动检查引擎文件 " + file)
+      }
+      return file + "\t" + meta.split(" ")[2]
+    })
   return createHash("sha256").update(entries.sort().join("\n")).digest("hex")
 }
 
@@ -23,51 +37,74 @@ function checkProcessDaemon(commit: string) {
   }
 }
 
-function localDigest() {
-  const files = git(root, ["ls-files", "-z", "-co", "--exclude-standard", "--", "engine/LICENSE", "engine/packages"])
-  return digest(
-    files
-      .toString()
-      .split("\0")
-      .filter((file) => file && existsSync(resolve(root, file)))
-      .map((file) => {
-        let bytes = readFileSync(resolve(root, file))
-        // 校验前仅还原产品数据目录这一处补丁。
-        if (file === "engine/packages/util/src/global.ts") {
-          const source = bytes.toString()
-          if (!source.includes('const app = "imoycode"')) throw new Error("缺少引擎目录补丁")
-          bytes = Buffer.from(source.replace('const app = "imoycode"', 'const app = "opencode"'))
-        }
-        const blob = createHash("sha1")
-          .update("blob " + bytes.length + "\0")
-          .update(bytes)
-          .digest("hex")
-        return file.slice("engine/".length) + "\t" + blob
-      }),
-  )
+// 在独立索引和对象库中还原上游、试装补丁，不改动工作区和暂存区。
+function stage(dir: string) {
+  if (new Set(pin.patches).size !== pin.patches.length) throw new Error("产品补丁重复登记")
+  git(dir, ["init", "-q"])
+  const db = resolve(dir, ".git")
+  const objects = git(root, ["rev-parse", "--path-format=absolute", "--git-path", "objects"])
+  writeFileSync(resolve(db, "objects/info/alternates"), objects)
+  const run = (args: string[], input?: Buffer) =>
+    git(engine, ["--git-dir=" + db, "--work-tree=.", "-c", "core.autocrlf=false", ...args], input)
+  const tree = () => run(["write-tree"]).toString().trim()
+  const check = (expected: string) => {
+    if (digest(run(["ls-tree", "-rz", tree()])) !== expected) {
+      throw new Error("引擎与固定版本不符，请先核对 engine/packages 中的改动")
+    }
+  }
+  const apply = (patch: Buffer, reverse = false) => {
+    if (patch.length) run(["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : [])], patch)
+  }
+  const product = (tag: string, reverse = false) => {
+    for (const name of reverse ? pin.patches.toReversed() : pin.patches) {
+      if (!/^[a-z0-9-]+$/.test(name)) throw new Error("无效的产品补丁名 " + name)
+      const file = name + ".patch"
+      const variant = resolve(engine, "patches", tag, file)
+      const path = existsSync(variant) ? variant : resolve(engine, "patches", file)
+      try {
+        const patch = readFileSync(path)
+        if (!patch.length) throw new Error("产品补丁为空")
+        apply(patch, reverse)
+      } catch (cause) {
+        throw new Error(`${tag} 产品补丁 ${file} ${reverse ? "反向校验" : "应用"}失败`, { cause })
+      }
+    }
+  }
+  const verify = (tag: string, expected: string) => {
+    const files = git(engine, ["ls-files", "-z", "-co", "--exclude-standard", "--", "LICENSE", "packages"])
+    run(["read-tree", "--empty"])
+    run(["update-index", "--add", "--remove", "-z", "--stdin"], files)
+    const before = tree()
+    product(tag, true)
+    check(expected)
+    return before
+  }
+  const transition = (before: string, patch: Buffer, tag: string, expected: string) => {
+    apply(patch)
+    check(expected)
+    product(tag)
+    const after = tree()
+    digest(run(["ls-tree", "-rz", after]))
+    product(tag, true)
+    check(expected)
+    return run([...diff, before, after])
+  }
+  return { verify, transition }
 }
 
-async function update(tag: string) {
+async function update(tag: string, index: ReturnType<typeof stage>, before: string, dir: string) {
   const options = process.argv.slice(4)
   if (options.length > 1 || (options.length === 1 && options[0] !== "--dry-run")) {
     throw new Error("用法 bun run engine:update vX.Y.Z [--dry-run]")
   }
+  if (tag === pin.tag) return console.log("引擎已是 " + tag)
   const target = release(tag)
   const { commit } = target
   if (commit === pin.commit) return console.log("引擎已是 " + tag)
   const dryRun = options[0] === "--dry-run"
   const { report } = await import("./maintenance/upstream/report")
   report(pinned, target, dryRun)
-  const tree = git(upstream, ["ls-tree", "-rz", commit, "--", ...paths])
-  const entries = tree
-    .toString()
-    .split("\0")
-    .filter(Boolean)
-    .map((row) => {
-      const [meta, file] = row.split("\t")
-      if (!/^100(644|755) blob /.test(meta)) throw new Error("需要手动检查上游文件 " + file)
-      return file + "\t" + meta.split(" ")[2]
-    })
+  const next = digest(git(upstream, ["ls-tree", "-rz", commit, "--", ...paths]))
   for (const name of pin.packages) {
     if (name === "process-daemon") {
       checkProcessDaemon(commit)
@@ -81,25 +118,27 @@ async function update(tag: string) {
       }
     }
   }
-  const patch = git(upstream, ["diff", "--binary", "--no-ext-diff", "--no-renames", pin.commit, commit, "--", ...paths])
+  const upstreamDiff = git(upstream, [...diff, pin.commit, commit, "--", ...paths])
+  const patch = index.transition(before, upstreamDiff, tag, next)
   const apply = ["apply", "--directory=engine", "--whitespace=nowarn"]
-  git(root, [...apply, "--check"], patch)
+  if (patch.length) git(root, [...apply, "--check"], patch)
   if (dryRun) return console.log("可以应用引擎差异 " + pin.tag + " → " + tag)
-  const next = digest(entries)
-  git(root, apply, patch)
+  const manifest = resolve(dir, "upstream.json")
+  writeFileSync(manifest, JSON.stringify({ ...pin, tag, commit, digest: next }, null, 2) + "\n")
+  if (patch.length) git(root, apply, patch)
   try {
-    if (localDigest() !== next) throw new Error("更新后的引擎与上游内容不匹配")
-    writeFileSync(
-      resolve(root, "engine/upstream.json"),
-      JSON.stringify({ ...pin, tag, commit, digest: next }, null, 2) + "\n",
-    )
+    index.verify(tag, next)
+    renameSync(manifest, resolve(engine, "upstream.json"))
   } catch (error) {
-    git(root, [...apply, "--reverse"], patch)
+    if (patch.length) git(root, [...apply, "--reverse"], patch)
     throw error
   }
   console.log("引擎已更新至 " + tag + "，请核对依赖版本后运行 bun install 和 bun run engine:smoke")
 }
 
-if (localDigest() !== pin.digest) throw new Error("引擎与固定版本不符，请先核对 engine/packages 中的改动")
-console.log("OpenCode " + pin.tag + " · " + pin.packages.length + " 个引擎包校验通过")
-if (process.argv[2] === "update") await update(process.argv[3] ?? "")
+await temporary(async (dir) => {
+  const index = stage(dir)
+  const before = index.verify(pin.tag, pin.digest)
+  console.log(`OpenCode ${pin.tag} · ${pin.packages.length} 个引擎包、${pin.patches.length} 个产品补丁校验通过`)
+  if (process.argv[2] === "update") await update(process.argv[3] ?? "", index, before, dir)
+})

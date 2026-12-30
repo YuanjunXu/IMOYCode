@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { currentValue } from "./select-options"
-import { durableEvent, rpcError, secondModel, startSession, startWire } from "./wire-fixture"
+import { durableEvent, ephemeralEvent, rpcError, secondModel, startSession, startWire } from "./wire-fixture"
 
 describe("acp catalog and config options over the wire", () => {
   test("switches model, effort, and mode against the warm catalog", async () => {
@@ -37,6 +37,55 @@ describe("acp catalog and config options over the wire", () => {
     const overlap = "test/sub/second-model"
     expect(currentValue(await set("model", overlap), "model")).toBe(overlap)
     expect(currentValue(await set("model", `${overlap}/low`), "effort")).toBe("low")
+  })
+
+  test("reports the default agent's pinned model and variant for a new session (#71008)", async () => {
+    await using acp = await startWire()
+    const [build] = acp.server.catalog.agents
+    if (!build) throw new Error("missing build agent")
+    acp.server.catalog.agents[0] = { ...build, model: { providerID: "test", id: secondModel.id, variant: "medium" } }
+    await acp.initialize()
+    const session = await acp.newSession()
+
+    expect(currentValue(session, "model")).toBe("test/second-model")
+    expect(currentValue(session, "effort")).toBe("medium")
+  })
+
+  test("refreshes model options after the provider catalog changes", async () => {
+    await using acp = await startSession()
+    await acp.waitForUpdate(({ update }) => update.sessionUpdate === "available_commands_update")
+    acp.server.catalog.models.splice(1)
+    acp.server.send(ephemeralEvent("model.updated", {}, { directory: "/workspace" }))
+    const { update } = await acp.waitForUpdate(({ update }) => update.sessionUpdate === "config_option_update")
+    expect(update).toMatchObject({
+      configOptions: expect.arrayContaining([
+        expect.objectContaining({
+          id: "model",
+          options: [{ value: "test/test-model", name: "Test Provider / Test Model" }],
+        }),
+      ]),
+    })
+  })
+
+  test("refreshes slash commands when only MCP skills change", async () => {
+    await using acp = await startSession()
+    const commands = () =>
+      acp.updates.flatMap(({ update }) =>
+        update.sessionUpdate === "available_commands_update" ? [update.availableCommands.map(({ name }) => name)] : [],
+      )
+    await acp.waitForUpdate(({ update }) => update.sessionUpdate === "available_commands_update")
+    acp.server.catalog.skills.push({ id: "docs", name: "docs", path: "/skills/docs/SKILL.md", content: "" })
+    acp.server.send(ephemeralEvent("skill.updated", {}, { directory: "/workspace" }))
+    await acp.until(() => commands().at(-1)?.includes("docs"), "MCP skill added")
+
+    acp.server.catalog.skills.length = 0
+    acp.server.send(ephemeralEvent("skill.updated", {}, { directory: "/workspace" }))
+    await acp.until(() => commands().at(-1)?.includes("docs") === false, "MCP skill removed")
+    expect(commands()).toEqual([
+      ["review", "compact"],
+      ["review", "compact", "docs"],
+      ["review", "compact"],
+    ])
   })
 
   test("keeps the previous selection when a model or agent switch fails (#59789)", async () => {
@@ -93,6 +142,24 @@ describe("acp catalog and config options over the wire", () => {
     expect(
       currentValue(update.update.sessionUpdate === "config_option_update" ? update.update : undefined, "model"),
     ).toBe("test/second-model")
+  })
+
+  test("mirrors the mode option as ACP modes and reports another client's switch (#68548)", async () => {
+    await using acp = await startWire()
+    await acp.initialize()
+    const session = await acp.newSession()
+    expect(currentValue(session, "mode")).toBe("build")
+    expect(session.modes).toEqual({
+      currentModeId: "build",
+      availableModes: [
+        { id: "build", name: "Build" },
+        { id: "plan", name: "Plan", description: "Plan first" },
+      ],
+    })
+
+    acp.server.send(durableEvent("session.agent.selected", { sessionID: session.sessionId, agent: "plan" }))
+    const update = await acp.waitForUpdate((item) => item.update.sessionUpdate === "current_mode_update")
+    expect(update.update).toEqual({ sessionUpdate: "current_mode_update", currentModeId: "plan" })
   })
 
   test("answers the first session after a cold location activates its plugins (#52729, #52472)", async () => {

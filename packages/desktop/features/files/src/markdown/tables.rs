@@ -1,4 +1,4 @@
-//! Row-level virtualization for tall GFM tables (`rune#6515`) inside Files Markdown (`scroll_wide == false`).
+//! Row-level virtualization for tall GFM tables inside Files Markdown.
 //!
 //! Splits top-level `Block::Table` nodes with at least [`MIN_SPLIT_TABLE_BODY_ROWS`] body rows
 //! across the document's single `El::virtual_rows` stack (ordinal `0` = header + top frame,
@@ -23,6 +23,24 @@ use super::{MarkdownHost, configure_markdown_slice};
 
 /// Minimum body-row count for splitting a top-level GFM table across virtual rows.
 pub(super) const MIN_SPLIT_TABLE_BODY_ROWS: usize = 16;
+
+#[derive(Clone, Copy)]
+pub(super) struct ReadingColumn {
+    pub width: f32,
+    pub inset: f32,
+    pub extra: f32,
+}
+
+/// 横向滚动时以可见区域计算正文宽度，避免宽表把正文撑开。
+pub(super) fn reading_column(key: &str, frame: super::ReadFrame) -> ReadingColumn {
+    let pad = if frame.page { 24.0 } else { 28.0 };
+    let gutter = if frame.page { opencode_ui::scroller::GUTTER } else { opencode_ui::scroller::gutter(key) };
+    let viewport = rune::memo::layout_with(key, |r| r[2].floor()).unwrap_or_default();
+    let available = (viewport - gutter).max(0.0);
+    let width = super::cache::compute_read_width(available, frame);
+    let inset = ((available - width) * 0.5).max(pad);
+    ReadingColumn { width, inset, extra: inset - pad }
+}
 
 /// Conservative unmeasured header-row height in points before [`TablePlan`] layout settles.
 pub(super) const TABLE_HEADER_MIN_H: f32 = 36.0;
@@ -352,6 +370,7 @@ fn build_table_plan<H: MarkdownHost>(
         inherited_dir,
         false,
     )
+    .scroll_wide(true)
     .table_plan(0, &style)
 }
 

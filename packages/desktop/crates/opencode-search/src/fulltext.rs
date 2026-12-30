@@ -199,116 +199,95 @@ pub struct Snippet {
     pub cut_after: bool,
 }
 
-/// About `width` characters of `body` around the query's first match: a third before it, the
-/// rest after. `None` when no word of the query is in it.
+/// 同一轮全文搜索只折叠一次查询词。
+#[cfg(not(target_arch = "wasm32"))]
+pub struct SnippetQuery {
+    mode: SearchFold,
+    words: Vec<String>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl SnippetQuery {
+    pub fn new(query: &str) -> Self {
+        let mode = SearchFold::for_query(query.trim());
+        let words = query.split_whitespace().map(|w| mode.fold(w)).filter(|w| !w.is_empty()).collect();
+        Self { mode, words }
+    }
+
+    fn visit(&self, body: &str, mut hit: impl FnMut(Range<usize>) -> bool) {
+        if body.is_ascii() {
+            for word in &self.words {
+                let mut from = 0;
+                while let Some(at) = find_ascii_ci(body.as_bytes(), word.as_bytes(), from, body.len()) {
+                    from = at + word.len();
+                    if !hit(at..from) { break; }
+                }
+            }
+        } else {
+            let hay = self.mode.fold_with_map(body);
+            for word in &self.words {
+                for (at, _) in hay.text().match_indices(word.as_str()) {
+                    if let Some(range) = hay.source_range(at..at + word.len()) && !hit(range) {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // 每个词仅定位首处，长正文分块以限制 Unicode 偏移映射的内存。
+    fn first_match(&self, body: &str) -> Option<usize> {
+        const BLOCK: usize = 32 * 1024;
+        if self.words.is_empty() { return None; }
+        let overlap = self.words.iter().map(String::len).max().unwrap_or(0).saturating_mul(4).max(128);
+        let mut start = 0;
+        while start < body.len() {
+            let next = body.floor_char_boundary(start.saturating_add(BLOCK.max(overlap)));
+            let end = body.floor_char_boundary(next.saturating_add(overlap));
+            let mut first = usize::MAX;
+            self.visit(&body[start..end], |range| {
+                first = first.min(range.start);
+                false
+            });
+            if first != usize::MAX { return Some(start + first); }
+            if end == body.len() { break; }
+            start = next;
+        }
+        None
+    }
+
+    pub fn matches(&self, body: &str) -> bool { self.first_match(body).is_some() }
+
+    pub fn window<'a>(&self, body: &'a str, width: usize) -> Option<&'a str> {
+        let first = self.first_match(body)?;
+        Some(&body[around(body, first, width)])
+    }
+
+    pub fn snippet(&self, body: &str, width: usize) -> Option<Snippet> {
+        let first = self.first_match(body)?;
+        let Range { start, end } = around(body, first, width);
+        let mut marks = Vec::new();
+        self.visit(&body[start..end], |range| {
+            marks.push(range);
+            true
+        });
+        Some(finish_snippet(body, start, end, marks))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn around(body: &str, first: usize, width: usize) -> Range<usize> {
+    let start = match (width / 3).checked_sub(1) {
+        Some(skip) => body[..first].char_indices().rev().nth(skip).map_or(0, |(i, _)| i),
+        None => first,
+    };
+    let end = body[start..].char_indices().nth(width).map_or(body.len(), |(i, _)| start + i);
+    start..end
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn snippet(body: &str, query: &str, width: usize) -> Option<Snippet> {
-    let trimmed = query.trim();
-    if body.is_empty() || trimmed.is_empty() {
-        return None;
-    }
-    let mode = SearchFold::for_query(trimmed);
-    let (start, end, marks) = if body.is_ascii() {
-        snippet_ascii(body.as_bytes(), trimmed, mode, width)?
-    } else {
-        snippet_unicode(body, trimmed, mode, width)?
-    };
-    Some(finish_snippet(body, start, end, marks))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn snippet_ascii(
-    bytes: &[u8],
-    query: &str,
-    mode: SearchFold,
-    width: usize,
-) -> Option<(usize, usize, Vec<Range<usize>>)> {
-    let mut first_start: Option<usize> = None;
-    let mut needles: Vec<(String, usize)> = Vec::new();
-    for word in query.split_whitespace() {
-        let needle = mode.fold(word);
-        if needle.is_empty() || !needle.is_ascii() {
-            continue;
-        }
-        let limit = first_start.map_or(bytes.len(), |fs| fs.saturating_add(width));
-        let Some(at) = find_ascii_ci(bytes, needle.as_bytes(), 0, limit) else {
-            continue;
-        };
-        first_start = Some(first_start.map_or(at, |fs| fs.min(at)));
-        needles.push((needle, at));
-    }
-    let first_start = first_start?;
-    let start = first_start.saturating_sub(width / 3);
-    let end = start.saturating_add(width).min(bytes.len());
-    let mut marks = Vec::new();
-    for (needle, mut at) in needles {
-        while at < end {
-            let match_end = at + needle.len();
-            marks.push(at - start..match_end.min(end) - start);
-            let Some(next) = find_ascii_ci(bytes, needle.as_bytes(), match_end, end) else {
-                break;
-            };
-            at = next;
-        }
-    }
-    Some((start, end, marks))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn snippet_unicode(
-    body: &str,
-    query: &str,
-    mode: SearchFold,
-    width: usize,
-) -> Option<(usize, usize, Vec<Range<usize>>)> {
-    let hay = mode.fold_with_map(body);
-    let hay_text = hay.text();
-    let mut first_start: Option<usize> = None;
-    let mut needles: Vec<(String, usize, Range<usize>)> = Vec::new();
-    for word in query.split_whitespace() {
-        let needle = mode.fold(word);
-        if needle.is_empty() {
-            continue;
-        }
-        let Some(at) = hay_text.find(&needle) else {
-            continue;
-        };
-        let Some(range) = hay.source_range(at..at + needle.len()) else {
-            continue;
-        };
-        first_start = Some(first_start.map_or(range.start, |fs| fs.min(range.start)));
-        needles.push((needle, at, range));
-    }
-    let first_start = first_start?;
-    // Step at most `width / 3` chars backward and `width` chars forward instead of indexing `body`.
-    let start = match (width / 3).checked_sub(1) {
-        Some(skip) => body[..first_start]
-            .char_indices()
-            .rev()
-            .nth(skip)
-            .map_or(0, |(i, _)| i),
-        None => first_start,
-    };
-    let end = body[start..]
-        .char_indices()
-        .nth(width)
-        .map_or(body.len(), |(i, _)| start + i);
-    let mut marks = Vec::new();
-    for (needle, mut at, mut range) in needles {
-        while range.start < end {
-            marks.push(range.start - start..range.end.min(end) - start);
-            let from = at + needle.len();
-            let Some(rel) = hay_text[from..].find(&needle) else {
-                break;
-            };
-            at = from + rel;
-            let Some(next_range) = hay.source_range(at..at + needle.len()) else {
-                break;
-            };
-            range = next_range;
-        }
-    }
-    Some((start, end, marks))
+    SnippetQuery::new(query).snippet(body, width)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

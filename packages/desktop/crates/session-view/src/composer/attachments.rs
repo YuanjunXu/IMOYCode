@@ -17,6 +17,20 @@ use crate::images::identity;
 /// The server's cap on one inline attachment (20 MB).
 pub const MAX_BYTES: usize = 20 << 20;
 
+const LARGE_TEXT_PASTE_BYTES: usize = 16 * 1024;
+const LARGE_TEXT_PASTE_LINES: usize = 200;
+const HARD_TEXT_PASTE_BYTES: usize = 512 * 1024;
+
+fn is_large_text_paste(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    // CRLF 只计一次，达到阈值后停止扫描。
+    bytes.len() > LARGE_TEXT_PASTE_BYTES
+        || memchr::memchr2_iter(b'\r', b'\n', bytes)
+            .filter(|&i| bytes[i] == b'\n' || bytes.get(i + 1) != Some(&b'\n'))
+            .nth(LARGE_TEXT_PASTE_LINES - 1)
+            .is_some()
+}
+
 /// The MIME type by extension of media the model reads natively, else `None`.
 pub fn native_mime(path: &Path) -> Option<&'static str> {
     match path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
@@ -111,28 +125,82 @@ impl FallbackText {
         })
     }
 
-    /// Inserts the saved text (or rich HTML, preserving Rune mention pills) at the caret.
+    /// 媒体读取失败时，沿用普通文本粘贴规则。
     #[inline]
     pub fn apply<S: ComposerHost>(self, s: &mut S, tx: &mut Tx) { self.apply_inner(s, tx); }
 
     #[inline(never)]
     fn apply_inner(self, s: &mut dyn super::ops::ComposerOps, tx: &mut Tx) {
-        let edit = s.composer_edit_mut();
-        match self.html.as_deref().filter(|_| edit.is_rich() && !edit.is_secure()) {
-            Some(html) if self.own_pills => {
-                edit.paste_html_with_pills(html, &self.text);
-            }
-            Some(html) => {
-                edit.paste_html(html, &self.text);
-            }
-            None => {
-                edit.paste(&self.text);
-            }
-        }
-        edit.mark_edited();
-        tx.animated();
-        s.composer_on_change(tx);
+        paste_text_inner(s, &self.text, self.html.as_deref(), self.own_pills, tx);
     }
+}
+
+fn stage_large_text(s: &mut dyn super::ops::ComposerOps, text: &str, tx: &mut Tx) -> bool {
+    if s.composer_shell_mode() || !is_large_text_paste(text) {
+        return false;
+    }
+    match s.composer_stage_pasted_text(text) {
+        PasteOutcome::Attached => {
+            tx.animated();
+            tx.follow_edge();
+        }
+        PasteOutcome::Rejected => tx.instant(),
+        PasteOutcome::Unhandled if text.len() <= HARD_TEXT_PASTE_BYTES => return false,
+        PasteOutcome::Unhandled => {
+            s.composer_paste_rejected(
+                opencode_i18n::t!("rune.attach.failed"),
+                opencode_i18n::t!("rune.attach.textTooLarge"),
+            );
+            tx.instant();
+        }
+    }
+    true
+}
+
+#[inline]
+pub fn paste_text<S: ComposerHost>(s: &mut S, content: &ClipboardContent, tx: &mut Tx) {
+    paste_text_inner(s, content.text(), content.html(), content.has_own_pills(), tx);
+}
+
+#[inline(never)]
+fn paste_text_inner(
+    s: &mut dyn super::ops::ComposerOps,
+    text: &str,
+    html: Option<&str>,
+    own_pills: bool,
+    tx: &mut Tx,
+) {
+    if text.is_empty() || stage_large_text(s, text, tx) {
+        return;
+    }
+    let html = html.filter(|_| !s.composer_shell_mode());
+    insert_text(s, text, html, own_pills, tx);
+}
+
+/// “粘贴为纯文本”只在超过编辑器保护上限时转附件。
+pub fn paste_plain<S: ComposerHost>(s: &mut S, text: &str, tx: &mut Tx) {
+    if text.is_empty() || (text.len() > HARD_TEXT_PASTE_BYTES && stage_large_text(s, text, tx)) {
+        return;
+    }
+    insert_text(s, text, None, false, tx);
+}
+
+fn insert_text(
+    s: &mut dyn super::ops::ComposerOps,
+    text: &str,
+    html: Option<&str>,
+    own_pills: bool,
+    tx: &mut Tx,
+) {
+    let edit = s.composer_edit_mut();
+    match html.filter(|_| edit.is_rich() && !edit.is_secure()) {
+        Some(html) if own_pills => { edit.paste_html_with_pills(html, text); }
+        Some(html) => { edit.paste_html(html, text); }
+        None => { edit.paste(text); }
+    }
+    edit.mark_edited();
+    tx.animated();
+    s.composer_on_change(tx);
 }
 
 /// Supported inline image clipboard format names across Linux (MIME), macOS (UTI), and Windows
@@ -328,11 +396,12 @@ fn paste_sync(
     content: &ClipboardContent,
     tx: &mut Tx,
 ) -> Option<bool> {
-    // Word, Excel and other Office apps add RTF and a rendered image beside the text; let the
-    // text field paste the text instead of attaching the rendered image (`opencode#68197`).
-    // Shell mode (`!`) accepts only text, never binary or file attachments.
-    if s.composer_shell_mode() || is_rich_text_paste(content) {
+    if s.composer_shell_mode() {
         return Some(false);
+    }
+    // Office 同时提供文本和预览图，优先使用文本。
+    if is_rich_text_paste(content) {
+        return Some(stage_large_text(s, content.text(), tx));
     }
     match paste_immediate_outcome_inner(s, content) {
         PasteOutcome::Attached => {
@@ -377,7 +446,7 @@ fn finish_clipboard_image(
     }
 }
 
-/// Pastes files or an image from the clipboard into the host's composer attachments.
+/// 优先粘贴文件和图片，再处理大段文本。
 pub fn paste<S: ComposerHost>(s: &mut S, content: &ClipboardContent, tx: &mut Tx) -> bool {
     if let Some(handled) = paste_sync(s, content, tx) {
         return handled;
@@ -390,7 +459,7 @@ pub fn paste<S: ComposerHost>(s: &mut S, content: &ClipboardContent, tx: &mut Tx
         });
         return true;
     }
-    false
+    stage_large_text(s, content.text(), tx)
 }
 
 /// Deduplicating push helper for a host's `Vec<Attachment>`; returns `true` if inserted.

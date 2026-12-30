@@ -16,6 +16,7 @@ import { useKeyboard, useRenderer } from "@opentui/solid"
 import { useTerminalDimensions } from "../util/terminal-dimensions"
 import { For, Match, Show, Switch, createEffect, createMemo, createSignal } from "solid-js"
 import {
+  canSavePermission,
   createPermissionBodyState,
   permissionAlwaysLines,
   permissionCancel,
@@ -166,7 +167,7 @@ export function RunPermissionBody(props: {
     },
   }))
   const opts = createMemo(() =>
-    permissionOptions(stage()).filter((option) => option !== "always" || (props.request.save?.length ?? 0) > 0),
+    permissionOptions(stage()).filter((option) => option !== "always" || canSavePermission(props.request)),
   )
   const busy = createMemo(() => state().submitting)
   const controlsWidth = () => opts().reduce((total, option) => total + stringWidth(permissionLabel(option)) + 3, -1)

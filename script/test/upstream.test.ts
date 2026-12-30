@@ -47,6 +47,7 @@ function setup(dir: string) {
     "upstream.ts",
     "engine.ts",
     "lib/upstream.ts",
+    "maintenance/workspace.ts",
     "maintenance/upstream/changes.ts",
     "maintenance/upstream/report.ts",
   ]) {
@@ -55,14 +56,38 @@ function setup(dir: string) {
   const base = {
     LICENSE: "test\n",
     "packages/core/package.json": { version: "1.0.2" },
+    "packages/core/flags.ts": 'const ui = ["no_project"]\n',
     "packages/core/src/models-dev/snapshot.txt": { current: { models: { old: {}, retained: {} } } },
     "packages/util/package.json": { version: "1.0.2" },
     "packages/util/src/global.ts": 'const app = "opencode"\n',
   }
   for (const [file, text] of Object.entries(base)) {
     save(remote, file, text)
-    save(local, "engine/" + file, typeof text === "string" ? text.replace("opencode", "imoycode") : text)
+    save(
+      local,
+      "engine/" + file,
+      typeof text === "string"
+        ? text.replace("opencode", "imoycode").replace('["no_project"]', '["home_memory", "no_project"]')
+        : text,
+    )
   }
+  const patch = (file: string, before: string, after: string) =>
+    `--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-${before}\n+${after}\n`
+  save(
+    local,
+    "engine/patches/data-root.patch",
+    patch("packages/util/src/global.ts", 'const app = "opencode"', 'const app = "imoycode"'),
+  )
+  save(
+    local,
+    "engine/patches/v1.0.2/flags.patch",
+    patch("packages/core/flags.ts", 'const ui = ["no_project"]', 'const ui = ["home_memory", "no_project"]'),
+  )
+  save(
+    local,
+    "engine/patches/flags.patch",
+    patch("packages/core/flags.ts", 'const ui = ["side_threads"]', 'const ui = ["home_memory", "side_threads"]'),
+  )
   const custom = ["packages/cli/src/main.ts", "packages/tui/src/main.tsx", "packages/desktop/crates/client.rs"]
   for (const file of custom) {
     save(remote, file, "upstream\n")
@@ -81,9 +106,11 @@ function setup(dir: string) {
     tag: "v1.0.2",
     commit: git("rev-parse", "HEAD"),
     packages: ["core", "util"],
+    patches: ["data-root", "flags"],
     digest: createHash("sha256").update(entries.sort().join("\n")).digest("hex"),
   })
   save(remote, "packages/core/package.json", { version: "1.0.10", dependencies: { example: "1.2.3" } })
+  save(remote, "packages/core/flags.ts", 'const ui = ["side_threads"]\n')
   save(remote, "packages/util/package.json", { version: "1.0.10" })
   save(remote, "packages/core/src/new.ts", "new\n")
   save(remote, "packages/core/src/models-dev/snapshot.txt", {
@@ -113,7 +140,7 @@ function setup(dir: string) {
   const run = (...args: string[]) =>
     execFileSync(process.execPath, args, {
       cwd: local,
-      env: { ...process.env, IMOY_SOURCE: source },
+      env: { ...process.env, IMOY_SOURCE: source, GIT_INDEX_FILE: join(local, "hook.index") },
       encoding: "utf8",
       stdio: "pipe",
     })
@@ -160,18 +187,50 @@ test("上游报告按数值选择正式标签，区分跨端功能和开发分�
 test("引擎预演不写盘，更新前保存报告，更新仅触及清单内的引擎", async () => {
   await temporary(async (dir) => {
     const { local, read, run, custom } = setup(dir)
+    save(local, "hook.index", "unchanged")
+    expect(run("script/engine.ts", "update", "v1.0.2", "--dry-run")).toContain("引擎已是 v1.0.2")
+    run("script/upstream.ts", "--fetch", "v1.0.2")
     run("script/upstream.ts", "--fetch", "--from", "v1.0.10")
     expect(() => run("script/engine.ts", "update", "dev")).toThrow()
     expect(() => run("script/engine.ts", "update", "v1.0.10", "--dryrun")).toThrow()
     expect(run("script/engine.ts", "update", "v1.0.10", "--dry-run")).toContain("可以应用引擎差异")
+    expect(read("hook.index")).toBe("unchanged")
     expect(existsSync(join(local, "dist"))).toBe(false)
+    expect(read("engine/packages/core/flags.ts")).toBe('const ui = ["home_memory", "no_project"]\n')
     expect(run("script/engine.ts", "update", "v1.0.10")).toContain("引擎已更新至 v1.0.10")
     expect(read("dist/upstream/v1.0.2-to-v1.0.10.md")).toContain("Added search")
     expect(JSON.parse(read("engine/upstream.json")).tag).toBe("v1.0.10")
     expect(read("engine/packages/core/src/new.ts")).toBe("new\n")
     expect(read("engine/packages/util/src/global.ts")).toContain('"imoycode"')
+    expect(read("engine/packages/core/flags.ts")).toBe('const ui = ["home_memory", "side_threads"]\n')
     expect(run("script/engine.ts", "check")).toContain("校验通过")
     expect(existsSync(join(local, "engine/packages/new-module"))).toBe(false)
     for (const file of custom) expect(read(file)).toBe("custom /api/old\n")
+    expect(run("script/engine.ts", "update", "v1.0.2")).toContain("引擎已更新至 v1.0.2")
+    expect(read("hook.index")).toBe("unchanged")
+    expect(read("engine/packages/core/flags.ts")).toBe('const ui = ["home_memory", "no_project"]\n')
+    expect(run("script/engine.ts", "check")).toContain("校验通过")
+  })
+}, 60000)
+
+test("未登记的改动、缺失或冲突的产品补丁会阻止升级", async () => {
+  await temporary(async (dir) => {
+    const { local, read, run } = setup(dir)
+    run("script/upstream.ts", "--fetch")
+    const pin = read("engine/upstream.json")
+    const flags = read("engine/packages/core/flags.ts")
+    save(local, "engine/LICENSE", "changed\n")
+    expect(() => run("script/engine.ts", "check")).toThrow("引擎与固定版本不符")
+    save(local, "engine/LICENSE", "test\n")
+    save(local, "engine/packages/core/flags.ts", 'const ui = ["no_project"]\n')
+    expect(() => run("script/engine.ts", "check")).toThrow("反向校验失败")
+    save(local, "engine/packages/core/flags.ts", flags)
+    save(local, "engine/patches/flags.patch", "")
+    expect(() => run("script/engine.ts", "update", "v1.0.10", "--dry-run")).toThrow("应用失败")
+    save(local, "engine/patches/flags.patch", read("engine/patches/v1.0.2/flags.patch"))
+    expect(() => run("script/engine.ts", "update", "v1.0.10", "--dry-run")).toThrow("应用失败")
+    expect(read("engine/upstream.json")).toBe(pin)
+    expect(read("engine/packages/core/flags.ts")).toBe(flags)
+    expect(existsSync(join(local, "engine/packages/core/src/new.ts"))).toBe(false)
   })
 }, 60000)

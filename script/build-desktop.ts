@@ -3,6 +3,7 @@ import { createHash } from "node:crypto"
 import { createReadStream } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import product from "../package.json"
+import upstream from "../engine/upstream.json"
 
 const root = resolve(import.meta.dir, "..")
 const desktop = join(root, "packages/desktop")
@@ -43,6 +44,7 @@ const env = {
   ...process.env,
   IMOY_RUNE_WINDOW_TITLE: process.env.IMOY_RUNE_WINDOW_TITLE ?? "IMOY",
   IMOY_RUNE_SERVICE_FILE: "service-local.json",
+  IMOY_RUNE_ENGINE_VERSION: upstream.tag,
   IMOY_RUNE_VERSION: product.version,
 }
 if (installer) {

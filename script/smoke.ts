@@ -17,6 +17,7 @@ try {
   const prompt = await import("../engine/packages/core/src/session/system-prompt")
   const optimize = await import("../engine/packages/core/src/plugin/optimize")
   const skill = await import("../engine/packages/core/src/plugin/skill")
+  const api = await import("../engine/packages/core/src/plugin/skill/opencode/api")
   const image = await import("../engine/packages/core/src/tool/plugin/image-generate")
   assert.match(image.description, /`tools\.generate_image` inside `execute`/)
   assert.match(image.description, /pending image request/)
@@ -40,6 +41,10 @@ try {
   assert.match(skill.OpencodeDescription, /about IMOY itself/)
   assert.match(skill.OpencodeContent, /~\/\.imoy\/config\/imoy\.json/)
   assert.match(skill.ReportContent, /YuanjunXu\/IMOYCode/)
+  assert.match(api.files["api.md"], /^# IMOY HTTP API/)
+  assert.match(api.files["api.md"], /opencode:\/\/\/api\//)
+  assert.match(api.files["api/session/index.md"], /Opaque to IMOY/)
+  assert.match(api.files["api/usage.md"], /OpenCode Go/)
 
   const sdk = await openEngine({
     config: { project: false, claude: false },

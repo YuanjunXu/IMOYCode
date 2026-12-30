@@ -4,9 +4,9 @@ import type {
   SessionMessageAssistantTool,
   SessionMessageInfo,
 } from "@opencode/client"
-import { canonicalToolName, executeCalls } from "../../util/tool-display"
+import { canonicalToolName, executeCalls, subagentSessionID } from "../../util/tool-display"
 import { visitEntries } from "./anchor-view"
-import { instructionPaths, type PartRef, type SessionEntry, type SessionNode } from "./grouping/session"
+import { instructionPaths, type PartRef, type SessionNode } from "./grouping/session"
 import { reasoningContent } from "./message-parts"
 import { resolvePart } from "./rows"
 
@@ -14,6 +14,8 @@ type Item = {
   message: SessionMessageAssistant
   part: SessionMessageAssistantReasoning | SessionMessageAssistantTool
 }
+
+type SessionRunning = (sessionID: string) => boolean
 
 /**
  * Summary for an activity group's subtree; permission-blocked tools are left out.
@@ -24,23 +26,23 @@ export function summarizeActivity(
   message: (messageID: string) => SessionMessageInfo | undefined,
   pending: readonly PartRef[],
   closed: boolean,
+  running: SessionRunning = () => false,
 ) {
-  const entries: SessionEntry[] = []
-  visitEntries(node.children, (entry) => entries.push(entry))
-  const items = entries.flatMap((entry) => {
-    if (entry.type !== "part") return []
-    if (pending.some((ref) => ref.messageID === entry.ref.messageID && ref.partID === entry.ref.partID)) return []
+  const items: Item[] = []
+  const files = new Set<string>()
+  visitEntries(node.children, (entry) => {
+    if (entry.type === "message") {
+      for (const path of instructionPaths(message(entry.messageID))) files.add(path)
+      return
+    }
+    if (entry.type !== "part") return
+    if (pending.some((ref) => ref.messageID === entry.ref.messageID && ref.partID === entry.ref.partID)) return
     const item = message(entry.ref.messageID)
-    if (item?.type !== "assistant") return []
+    if (item?.type !== "assistant") return
     const part = resolvePart(item, entry.ref.partID)
-    return part?.type === "reasoning" || part?.type === "tool" ? [{ entry, message: item, part }] : []
+    if (part?.type === "reasoning" || part?.type === "tool") items.push({ message: item, part })
   })
-  const files = new Set(
-    entries.flatMap((entry) => (entry.type === "message" ? instructionPaths(message(entry.messageID)) : [])),
-  )
-  const summary = activitySummary(items, files.size, closed)
-  const current = items.find((item) => isActive(item, closed))
-  return { ...summary, label: summary.label || (current ? busyLabel(current.part) : "") }
+  return activitySummary(items, files.size, closed, running, busyLabel)
 }
 
 /** Status for a running item, independent of its details, so it doesn't flicker as they arrive. */
@@ -58,12 +60,21 @@ export function busyLabel(part: Item["part"]) {
  * Instructions count distinct loaded files, matching the instruction subgroup.
  * Once a later row closes the group, its thoughts count as finished, as in Medium.
  */
-export function activitySummary(items: readonly Item[], instructions: number, closed = false) {
+export function activitySummary(
+  items: readonly Item[],
+  instructions: number,
+  closed = false,
+  running: SessionRunning = () => false,
+  labelForActive?: typeof busyLabel,
+) {
   const counts = { command: 0, edit: 0, thought: 0, read: 0, tool: 0, instruction: instructions }
+  let current: Item["part"] | undefined
   items.forEach((item) => {
+    const active = isActive(item, closed, running)
+    if (active) current ??= item.part
     if (item.part.type === "reasoning") {
       // Redacted-only reasoning renders nothing, so it isn't a visible thought.
-      if (!isActive(item, closed) && reasoningContent(item.part)) counts.thought++
+      if (!active && reasoningContent(item.part)) counts.thought++
       return
     }
     const name = canonicalToolName(item.part.name)
@@ -76,26 +87,27 @@ export function activitySummary(items: readonly Item[], instructions: number, cl
         else counts.tool++
       })
       // With no finished nested calls to count, a finished execute counts as itself.
-      if (calls.length === 0 && !isActive(item, closed)) counts.tool++
+      if (calls.length === 0 && !active) counts.tool++
       return
     }
-    if (isActive(item, closed)) return
+    if (active) return
     if (name === "shell") counts.command++
     else if (name === "read") counts.read++
     else if (name === "edit" || name === "write" || name === "patch") counts.edit++
     else counts.tool++
   })
-  return {
-    label: Object.entries(counts)
-      .filter(([, count]) => count > 0)
-      .map(([name, count]) => `${count} ${name}${count === 1 ? "" : "s"}`)
-      .join(", "),
-    active: items.some((item) => isActive(item, closed)),
-  }
+  const label = Object.entries(counts)
+    .filter(([, count]) => count > 0)
+    .map(([name, count]) => `${count} ${name}${count === 1 ? "" : "s"}`)
+    .join(", ")
+  return { label: label || (current && labelForActive ? labelForActive(current) : ""), active: !!current }
 }
 
-function isActive(item: Item, closed: boolean) {
+function isActive(item: Item, closed: boolean, running: SessionRunning) {
   if (item.part.type === "reasoning")
     return !closed && item.part.time?.completed === undefined && item.message.time.completed === undefined
-  return item.part.state.status === "streaming" || item.part.state.status === "running"
+  if (item.part.state.status === "streaming" || item.part.state.status === "running") return true
+  if (item.part.state.status !== "completed" || canonicalToolName(item.part.name) !== "subagent") return false
+  const sessionID = subagentSessionID(item.part.state)
+  return !!sessionID && running(sessionID)
 }

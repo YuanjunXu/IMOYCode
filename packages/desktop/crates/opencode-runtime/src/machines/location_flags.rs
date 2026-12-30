@@ -193,6 +193,11 @@ impl LocationFlags {
         self.entry(server, dir).and_then(FlagEntry::map)
     }
 
+    /// 仅使用本次连接已确认的能力。
+    pub fn supports(&self, server: &ServerKey, name: &str) -> bool {
+        matches!(self.entry(server, None), Some(FlagEntry::Loaded(flags)) if flags.get(name) == Some(&true))
+    }
+
     fn alias(&self, server: &ServerKey, norm: &str) -> Option<&str> {
         if self.aliases.is_empty() { return None; }
         let key = (server.as_str(), norm);

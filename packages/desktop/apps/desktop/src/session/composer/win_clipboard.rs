@@ -68,7 +68,8 @@ fn has_format(fmt: u32) -> bool {
 /// Fast kernel-flag check (does not open the clipboard) for whether `CF_DIBV5` or `CF_DIB`
 /// (including OS-synthesized `CF_BITMAP`) is currently available on the Windows clipboard.
 pub(crate) fn has_dib() -> bool {
-    has_format(CF_DIBV5) || has_format(CF_DIB)
+    // 无窗口运行时仅使用 Rune 提供的虚拟剪贴板。
+    !rune::is_headless() && (has_format(CF_DIBV5) || has_format(CF_DIB))
 }
 
 /// Reads and PNG-encodes the Windows clipboard's `CF_DIBV5` / `CF_DIB` image on a worker thread,

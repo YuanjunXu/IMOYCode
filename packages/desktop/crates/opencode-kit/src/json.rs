@@ -332,6 +332,15 @@ pub fn value_heap_bytes(root: &serde_json::Value) -> usize {
 
 /// Approximate heap bytes owned by a `serde_json::Value` tree (iterative walk capped at `max_nodes`).
 pub fn value_heap_bytes_capped(root: &serde_json::Value, max_nodes: usize) -> usize {
+    measure_value(root, max_nodes, None).unwrap_or_default()
+}
+
+/// 只接受能在节点数和字节数上限内完整遍历的消息。
+pub fn value_heap_bytes_within(root: &serde_json::Value, max_nodes: usize, budget: usize) -> Option<usize> {
+    measure_value(root, max_nodes, Some(budget))
+}
+
+fn measure_value(root: &serde_json::Value, max_nodes: usize, budget: Option<usize>) -> Option<usize> {
     use serde_json::Value;
     let mut total = 0usize;
     let mut visited = 0usize;
@@ -339,18 +348,20 @@ pub fn value_heap_bytes_capped(root: &serde_json::Value, max_nodes: usize) -> us
     while let Some(v) = stack.pop() {
         visited += 1;
         if visited > max_nodes {
-            break;
+            return budget.is_none().then_some(total);
         }
         let room = max_nodes.saturating_sub(visited.saturating_add(stack.len()));
         match v {
             Value::String(s) => total = total.saturating_add(s.capacity()),
             Value::Array(items) => {
+                if budget.is_some() && items.len() > room { return None; }
                 total = total.saturating_add(items.capacity().saturating_mul(size_of::<Value>()));
                 for item in items.iter().take(room) {
                     stack.push(item);
                 }
             }
             Value::Object(map) => {
+                if budget.is_some() && map.len() > room { return None; }
                 total = total.saturating_add(map.len().saturating_mul(size_of::<(String, Value)>()));
                 for (k, val) in map.iter().take(room) {
                     total = total.saturating_add(k.capacity());
@@ -359,6 +370,7 @@ pub fn value_heap_bytes_capped(root: &serde_json::Value, max_nodes: usize) -> us
             }
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }
+        if budget.is_some_and(|limit| total > limit) { return None; }
     }
-    total
+    Some(total)
 }

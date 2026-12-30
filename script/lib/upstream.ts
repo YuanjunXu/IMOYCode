@@ -9,7 +9,12 @@ export const pinned = { tag: pin.tag, commit: pin.commit }
 export type Revision = typeof pinned
 
 export function git(cwd: string, args: string[], input?: Buffer) {
-  return execFileSync("git", args, { cwd, input, maxBuffer: 256 * 1024 * 1024, stdio: "pipe" })
+  // Git 钩子可能指定外部索引，临时仓库和上游必须使用各自的索引。
+  const env = { ...process.env }
+  for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"]) {
+    delete env[name]
+  }
+  return execFileSync("git", args, { cwd, input, env, maxBuffer: 256 * 1024 * 1024, stdio: "pipe" })
 }
 
 export function readGit(...args: string[]) {

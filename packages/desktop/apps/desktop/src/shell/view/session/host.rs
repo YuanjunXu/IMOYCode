@@ -57,6 +57,9 @@ impl session_view::TimelineHost for App {
     fn assistive(&self) -> bool {
         speech::listening(self)
     }
+    fn screen_reader(&self) -> bool {
+        speech::screen_reader(self)
+    }
     fn inside_root_document(&self) -> bool {
         super::super::root_document_active(self)
     }
@@ -262,17 +265,15 @@ impl session_view::TimelineHost for App {
             .or_else(|| {
                 // The first frame has no panel rect yet.
                 let window = rune::memo::window_width()?;
-                let panel = if self.side_open() {
-                    self.chat_width(window)
-                } else {
-                    crate::panels::width::row_width(window, self.sidebar_shown_w())
-                };
-                Some(panel - 2.0)
+                Some(crate::panels::width::timeline_width(self, window))
             }) else { return width.content() };
         width.content_for_panel(panel_w)
     }
     fn timeline_frame(&self) -> Option<&'static str> {
         Some("session")
+    }
+    fn timeline_target_width(&self) -> Option<f32> {
+        crate::panels::width::read_target_timeline_width()
     }
     fn active_session_id(&self) -> Option<&str> {
         state::active_session_id(self)

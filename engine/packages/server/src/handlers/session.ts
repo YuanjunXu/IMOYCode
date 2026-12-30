@@ -275,6 +275,47 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
         }),
       )
       .handle(
+        "session.side.create",
+        Effect.fnUntraced(function* (ctx) {
+          if (!(yield* Flag.enabled("side_threads")))
+            return yield* new InvalidRequestError({
+              kind: "side_threads_disabled",
+              message: "Side threads are off. Enable side_threads to start a new one.",
+            })
+          return {
+            data: yield* session.createSide({ sessionID: ctx.params.sessionID, question: ctx.payload.question }).pipe(
+              Effect.catchIf(
+                (error) => error._tag !== "Session.NotFoundError",
+                (error) =>
+                  new InvalidRequestError({
+                    message: error.message,
+                    ...(error._tag === "Session.ForkEmptyError" ? { kind: "empty_session" } : {}),
+                  }),
+              ),
+              Effect.catchTag("Session.NotFoundError", missingSession),
+            ),
+          }
+        }),
+      )
+      .handle(
+        "session.side.list",
+        Effect.fnUntraced(function* (ctx) {
+          return {
+            data: yield* session
+              .listSides(ctx.params.sessionID)
+              .pipe(Effect.catchTag("Session.NotFoundError", missingSession)),
+          }
+        }),
+      )
+      .handle(
+        "session.side.metadata",
+        Effect.fnUntraced(function* (ctx) {
+          const info = yield* requireSession(ctx.params.sessionID)
+          const mainSessionID = info.fork && (yield* session.sideParent(info.id))
+          return { data: mainSessionID ? { mainSessionID, agent: info.agent, model: info.model } : null }
+        }),
+      )
+      .handle(
         "session.switchAgent",
         Effect.fnUntraced(function* (ctx) {
           yield* session
