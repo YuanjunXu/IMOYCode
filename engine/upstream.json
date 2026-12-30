@@ -20,10 +20,14 @@
     "util"
   ],
   "patches": [
-    "data-root",
-    "home-memory",
-    "flags",
-    "service-engine"
+    "experimental-config",
+    "side-thread-policy",
+    "handoff-questions"
   ],
+  "patchesByTag": {
+    "v2.6.7": [
+      "experimental-config"
+    ]
+  },
   "digest": "ffb3e430e347930d54a4074f8f1eed2aa6bc128873c554c07f7ca8610ade3442"
 }

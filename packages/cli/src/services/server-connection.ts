@@ -67,7 +67,7 @@ export const resolve = Effect.fn("cli.server-connection.resolve")(function* (arg
 })
 
 function managedService(options: EnsureOptions) {
-  const reconnectOptions = { ...options, version: undefined, engine: undefined }
+  const reconnectOptions = { ...options, version: undefined }
   return {
     reconnect: () => Service.ensure(reconnectOptions),
     restart: () =>
@@ -89,7 +89,7 @@ export const shutdownPersistentPty = Effect.fn("cli.server-connection.shutdown-p
 
 const resolveManaged = Effect.fnUntraced(function* (options: EnsureOptions, mismatch: NonNullable<Args["mismatch"]>) {
   if (mismatch === "replace") return yield* Service.ensure(options)
-  if (mismatch === "ignore") return yield* Service.ensure({ ...options, version: undefined, engine: undefined })
+  if (mismatch === "ignore") return yield* Service.ensure({ ...options, version: undefined })
 
   const compatible = yield* Service.discover(options)
   if (compatible !== undefined) return compatible

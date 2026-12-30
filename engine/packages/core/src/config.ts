@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util"
 import { isRecord } from "@opencode/util/record"
 import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
 import { Context, Effect, FiberHandle, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
-import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
+import { Directory, Document, Info, type Patch, type Entry, Event, writableFlags } from "@opencode/schema/config"
 import { App } from "./app.js"
 import { Credential } from "./credential.js"
 import { FlagResolve } from "./flag/resolve.js"
@@ -670,7 +670,7 @@ function applyPatch(text: string, patch: Patch) {
       )
     : withShell
   let updated = withAgents
-  for (const key of ["home_memory", "mcp_apps", "side_threads", "tool_updates"] as const) {
+  for (const key of writableFlags) {
     const value = patch.experimental?.[key]
     if (value !== undefined) updated = editConfigJson(updated, ["experimental", key], value ?? undefined)
   }

@@ -1,0 +1,105 @@
+diff --git a/packages/core/src/tool/plugin/handoff.ts b/packages/core/src/tool/plugin/handoff.ts
+index 22739b3f25..6d0dc461b6 100644
+--- a/packages/core/src/tool/plugin/handoff.ts
++++ b/packages/core/src/tool/plugin/handoff.ts
+@@ -2,7 +2,7 @@ export * as HandoffTool from "./handoff.js"
+
+ import type { Context } from "@opencode/plugin/effect/plugin"
+ import { ToolFailure } from "@opencode/ai/effect"
+-import { DateTime, Effect, Schema } from "effect"
++import { Effect, Schema } from "effect"
+ import { Permission } from "../../permission.js"
+ import { SessionSide } from "../../session/side.js"
+ import { Session } from "../../session.js"
+@@ -36,31 +36,29 @@ export const Plugin = {
+           output: Output,
+           execute: (input, context) =>
+             Effect.gen(function* () {
+-              const thread = yield* sessions.get(context.sessionID)
+               const main = yield* sessions.sideParent(context.sessionID)
+               if (!main) return yield* new ToolFailure({ message: "handoff only works in a /btw side thread" })
++              const sessionID = context.sessionID
++              const notices = yield* sessions.messages({ sessionID, type: "synthetic", order: "desc" })
++              const notice = notices.find((message) => message.metadata?.notice === SessionSide.NOTICE_KIND)
++              if (!notice) return yield* new ToolFailure({ message: "Could not find the start of the side thread" })
++              const questions = (yield* sessions.messages({
++                sessionID,
++                type: "user",
++                order: "asc",
++                cursor: { id: notice.id, direction: "next" },
++              })).flatMap((message) => (message.type === "user" ? [message.text] : []))
+               yield* permission.assert({
+                 action: name,
+                 resources: ["*"],
+                 metadata: { message: input.message, required: true },
+                 ...Permission.invocation(context),
+               })
+-              const started = DateTime.toEpochMillis(thread.time.created)
+-              // The thread's own questions, not the ones it copied from the main session.
+-              const questions = (yield* sessions.messages({
+-                sessionID: thread.id,
+-                type: "user",
+-                order: "asc",
+-              })).flatMap((message) =>
+-                message.type === "user" && DateTime.toEpochMillis(message.time.created) >= started
+-                  ? [message.text]
+-                  : [],
+-              )
+               yield* sessions.synthetic({
+                 sessionID: main,
+                 text: SessionSide.handoffText({ message: input.message, questions }),
+                 description: SessionSide.handoffDescription(input.message),
+-                metadata: { source: "btw", sideID: thread.id },
++                metadata: { source: "btw", sideID: sessionID },
+                 delivery: "queue",
+               })
+               return {
+diff --git a/packages/core/test/tool-handoff.test.ts b/packages/core/test/tool-handoff.test.ts
+index 85c52939cb..005a6ec457 100644
+--- a/packages/core/test/tool-handoff.test.ts
++++ b/packages/core/test/tool-handoff.test.ts
+@@ -6,6 +6,7 @@ import { makeLocationNode } from "@opencode/util/effect/app-node"
+ import { Permission } from "@opencode/core/permission"
+ import { Project } from "@opencode/core/project"
+ import { Session } from "@opencode/core/session"
++import { SessionSide } from "@opencode/core/session/side"
+ import { SessionMessage } from "@opencode/core/session/message"
+ import { Tool } from "@opencode/core/tool"
+ import { HandoffTool } from "@opencode/core/tool/plugin/handoff"
+@@ -47,11 +48,20 @@ const sessions = Layer.mock(Session.Service, {
+   revert: { stage: () => Effect.die("unused"), clear: () => Effect.die("unused"), commit: () => Effect.die("unused") },
+   get: (id) => Effect.succeed(id === threadID ? info(threadID, 2_000, true) : info(mainID, 1_000, false)),
+   sideParent: (id) => Effect.succeed(id === threadID ? mainID : undefined),
+-  messages: () =>
+-    Effect.succeed([
+-      user("msg_copied_question", "Copied from the main session", 1_500),
+-      user("msg_side", "Rename it to render", 2_500),
+-    ]),
++  messages: (input) => {
++    const notice = SessionMessage.Synthetic.make({
++      id: SessionMessage.ID.make("msg_notice"),
++      type: "synthetic",
++      text: SessionSide.notice,
++      description: SessionSide.noticeDescription,
++      metadata: { notice: SessionSide.NOTICE_KIND },
++      time: { created: DateTime.makeUnsafe(2_000) },
++    })
++    if (input.type === "synthetic") return Effect.succeed([notice])
++    const questions = [user("msg_side", "Rename it to render", 2_000)]
++    if (input.cursor?.id === notice.id && input.cursor.direction === "next") return Effect.succeed(questions)
++    return Effect.succeed([user("msg_copied_question", "Copied from the main session", 2_000), ...questions])
++  },
+   synthetic: (input) =>
+     Effect.sync(() => {
+       sent.push(input)
+@@ -101,7 +111,9 @@ describe("HandoffTool", () => {
+       sent.length = 0
+       expect(yield* call(threadID)).toMatchObject({ status: "completed", output: { sent: true } })
+
+-      expect(assertions.map((item) => item.action)).toEqual(["handoff"])
++      expect(assertions).toMatchObject([
++        { action: "handoff", metadata: { message: "Rename foo to render", required: true } },
++      ])
+       expect(sent).toHaveLength(1)
+       expect(sent[0]).toMatchObject({
+         sessionID: mainID,

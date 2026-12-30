@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
-import { mkdtemp, mkdir, rm } from "node:fs/promises"
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import type { FlagPatch } from "@imoycode/engine/flag"
 
 const root = await mkdtemp(join(tmpdir(), "imoy-"))
 const project = join(root, "project")
@@ -14,6 +15,7 @@ try {
   process.env.IMOY_DISABLE_MODELS_FETCH = "1"
   process.env.IMOY_DISABLE_PROJECT_CONFIG = "1"
   const { openEngine } = await import("@imoycode/engine")
+  const { updateFlags } = await import("@imoycode/engine/flag")
   const prompt = await import("../engine/packages/core/src/session/system-prompt")
   const optimize = await import("../engine/packages/core/src/plugin/optimize")
   const skill = await import("../engine/packages/core/src/plugin/skill")
@@ -46,16 +48,60 @@ try {
   assert.match(api.files["api/session/index.md"], /Opaque to IMOY/)
   assert.match(api.files["api/usage.md"], /OpenCode Go/)
 
+  const directory = join(root, ".imoy", "config")
+  const config = join(directory, "imoy.jsonc")
+  await mkdir(directory, { recursive: true })
+  await writeFile(config, '{\n  // keep\n  "experimental": { "subagent_depth": 2, "all_flags": true }\n}\n')
   const sdk = await openEngine({
-    config: { project: false, claude: false },
+    config: { directory, project: true, claude: false },
     models: { fetch: false },
     fs: { filewatcher: false },
     fetch: async () => new Response(null, { status: 403 }),
   })
   const title = "IMOY " + crypto.randomUUID()
   try {
+    const flags = async () => (await sdk.experimental.flag.get({ location: { directory: project } })).data
+    const update = async (experimental: FlagPatch) => {
+      await updateFlags(sdk, experimental)
+      return flags()
+    }
+    const defaults = await flags()
+    assert.equal(defaults.side_threads, false)
+    assert.equal(defaults.tool_updates, false)
+    const first = await update({ home_memory: false, mcp_apps: true, side_threads: true })
+    assert.equal(first.home_memory, false)
+    assert.equal(first.mcp_apps, true)
+    assert.equal(first.side_threads, true)
+    assert.equal(first.tool_updates, false)
+    const second = await update({ mcp_apps: false, tool_updates: true })
+    assert.equal(second.home_memory, false)
+    assert.equal(second.mcp_apps, false)
+    assert.equal(second.side_threads, true)
+    assert.equal(second.tool_updates, true)
+    const disabled = await update({ home_memory: true, side_threads: false })
+    assert.equal(disabled.home_memory, true)
+    assert.equal(disabled.side_threads, false)
+    assert.equal(disabled.tool_updates, true)
+    assert.equal((await update({ tool_updates: false })).tool_updates, false)
+    const saved = await readFile(config, "utf8")
+    assert.match(saved, /"side_threads":\s*false/)
+    assert.match(saved, /"tool_updates":\s*false/)
+    const cleared = await update({ home_memory: null, mcp_apps: null, side_threads: null, tool_updates: null })
+    assert.deepEqual(cleared, defaults)
+    const text = await readFile(config, "utf8")
+    assert.match(text, /\/\/ keep/)
+    assert.match(text, /"subagent_depth": 2/)
+    assert.doesNotMatch(text, /home_memory|mcp_apps|side_threads|tool_updates/)
     const session = await sdk.sessions.create({ location: { directory: project }, title })
     assert.equal((await sdk.sessions.get({ sessionID: session.id })).title, title)
+    const side = (sessionID: string) => sdk.experimental.session.side.create({ sessionID, question: "What changed?" })
+    await assert.rejects(side(session.id), { _tag: "InvalidRequestError", kind: "side_threads_disabled" })
+    const other = join(root, "opt-in")
+    await mkdir(other)
+    await writeFile(join(other, "imoy.json"), JSON.stringify({ experimental: { side_threads: true } }))
+    const enabled = await sdk.sessions.create({ location: { directory: other } })
+    await assert.rejects(side(enabled.id), { _tag: "InvalidRequestError", kind: "empty_session" })
+    await sdk.sessions.remove({ sessionID: enabled.id })
   } finally {
     await sdk.close()
   }

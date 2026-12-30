@@ -32,6 +32,7 @@ describe("debug paths command", () => {
       expect(await db({ IMOY_HOME: home, XDG_DATA_HOME: root })).toBe(path.join(home, "data", "imoy-local.db"))
       expect(await db({ IMOY_DB: "example.db" })).toBe(path.join(root, ".imoy", "data", "example.db"))
       expect(await db({ IMOY_DB: ":memory:" })).toBe(":memory:")
+      expect(await db({ IMOY_DISABLE_CHANNEL_DB: "1" })).toBe(path.join(root, ".imoy", "data", "imoy.db"))
     } finally {
       await fs.rm(root, { recursive: true, force: true })
     }

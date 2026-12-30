@@ -20,7 +20,7 @@ export type LocalService = {
  * it starts, replace it because its version does not meet the requirement, or fail.
  */
 export function decide(service: LocalService, options: DiscoverOptions) {
-  if (!matchesVersion(service.version, options, service.info.engine))
+  if (!matchesVersion(service.version, options))
     return { _tag: "replace", pty: service.state === "ready" ? "handoff" : "clear" } as const
   if (!service.compatible)
     return fail(
@@ -46,13 +46,7 @@ export function fallback() {
 
 /** Whether two registrations describe the same service instance. */
 export function same(left: Info, right: Info) {
-  return (
-    left.id === right.id &&
-    left.version === right.version &&
-    left.engine === right.engine &&
-    left.url === right.url &&
-    left.pid === right.pid
-  )
+  return left.id === right.id && left.version === right.version && left.url === right.url && left.pid === right.pid
 }
 
 /** Ask a registered owner for its health and classify the answer. */

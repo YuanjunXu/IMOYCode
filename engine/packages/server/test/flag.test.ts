@@ -27,7 +27,7 @@ const request = (input: { channel: "dev" | "latest"; overrides?: string; project
     const url = new URL("/api/experimental/flag", "http://opencode.local")
     url.searchParams.set("location[directory]", project)
     const response = yield* Effect.promise(() => handler(new Request(url)))
-    return { handler, status: response.status, body: yield* Effect.promise(() => response.json()), project }
+    return { status: response.status, body: yield* Effect.promise(() => response.json()), project }
   })
 
 it.live("reports full_codemode on by default in dev builds", () =>
@@ -125,35 +125,5 @@ it.live("only reports allowlisted flags", () =>
     ])
     expect(result.body.data.side_threads).toBe(false)
     expect(result.body.data.tool_updates).toBe(false)
-  }),
-)
-
-it.live("checks side_threads in the session project before forking", () =>
-  Effect.gen(function* () {
-    const { handler, project } = yield* request({ channel: "dev", overrides: "all" })
-    const other = path.join(project, "..", "opt-in")
-    yield* Effect.promise(() => fs.mkdir(other))
-    const config = JSON.stringify({ experimental: { side_threads: true } })
-    yield* Effect.promise(() => Bun.write(path.join(other, "opencode.json"), config))
-    const post = (endpoint: string, body: object) =>
-      Effect.promise(() =>
-        handler(
-          new Request(new URL(endpoint, "http://opencode.local"), {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify(body),
-          }),
-        ),
-      )
-    for (const directory of [project, other]) {
-      const session = yield* post("/api/session", { location: { directory } })
-      expect(session.status).toBe(200)
-      const { data } = yield* Effect.promise(() => session.json())
-      const response = yield* post(`/api/experimental/session/${data.id}/side`, { question: "What changed?" })
-      expect(response.status).toBe(400)
-      expect(yield* Effect.promise(() => response.json())).toMatchObject({
-        kind: directory === project ? "side_threads_disabled" : "empty_session",
-      })
-    }
   }),
 )

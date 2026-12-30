@@ -2,12 +2,23 @@ import { createHash } from "node:crypto"
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import pin from "../engine/upstream.json"
+import { checkProductPaths } from "../packages/product/loader"
 import { git, pinned, release, root, upstream } from "./lib/upstream"
 import { temporary } from "./maintenance/workspace"
 
 const paths = ["LICENSE", ...pin.packages.map((name) => "packages/" + name)]
 const engine = resolve(root, "engine")
 const diff = ["diff", "--binary", "--no-ext-diff", "--no-renames"]
+
+function patchesFor(tag: string) {
+  const versions: Record<string, readonly string[]> = pin.patchesByTag ?? {}
+  const names = versions[tag] ?? pin.patches
+  if (!Array.isArray(names) || names.some((name) => typeof name !== "string" || !/^[a-z0-9-]+$/.test(name))) {
+    throw new Error(`${tag} 的产品补丁清单无效`)
+  }
+  if (new Set(names).size !== names.length) throw new Error(`${tag} 产品补丁重复登记`)
+  return names
+}
 
 function digest(tree: Buffer) {
   const entries = tree
@@ -39,7 +50,6 @@ function checkProcessDaemon(commit: string) {
 
 // 在独立索引和对象库中还原上游、试装补丁，不改动工作区和暂存区。
 function stage(dir: string) {
-  if (new Set(pin.patches).size !== pin.patches.length) throw new Error("产品补丁重复登记")
   git(dir, ["init", "-q"])
   const db = resolve(dir, ".git")
   const objects = git(root, ["rev-parse", "--path-format=absolute", "--git-path", "objects"])
@@ -47,6 +57,7 @@ function stage(dir: string) {
   const run = (args: string[], input?: Buffer) =>
     git(engine, ["--git-dir=" + db, "--work-tree=.", "-c", "core.autocrlf=false", ...args], input)
   const tree = () => run(["write-tree"]).toString().trim()
+  const checkPaths = (id: string) => checkProductPaths((file) => run(["show", id + ":" + file]).toString())
   const check = (expected: string) => {
     if (digest(run(["ls-tree", "-rz", tree()])) !== expected) {
       throw new Error("引擎与固定版本不符，请先核对 engine/packages 中的改动")
@@ -56,8 +67,8 @@ function stage(dir: string) {
     if (patch.length) run(["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : [])], patch)
   }
   const product = (tag: string, reverse = false) => {
-    for (const name of reverse ? pin.patches.toReversed() : pin.patches) {
-      if (!/^[a-z0-9-]+$/.test(name)) throw new Error("无效的产品补丁名 " + name)
+    const names = patchesFor(tag)
+    for (const name of reverse ? names.toReversed() : names) {
       const file = name + ".patch"
       const variant = resolve(engine, "patches", tag, file)
       const path = existsSync(variant) ? variant : resolve(engine, "patches", file)
@@ -77,6 +88,7 @@ function stage(dir: string) {
     const before = tree()
     product(tag, true)
     check(expected)
+    checkPaths(before)
     return before
   }
   const transition = (before: string, patch: Buffer, tag: string, expected: string) => {
@@ -85,6 +97,7 @@ function stage(dir: string) {
     product(tag)
     const after = tree()
     digest(run(["ls-tree", "-rz", after]))
+    checkPaths(after)
     product(tag, true)
     check(expected)
     return run([...diff, before, after])
@@ -139,6 +152,6 @@ async function update(tag: string, index: ReturnType<typeof stage>, before: stri
 await temporary(async (dir) => {
   const index = stage(dir)
   const before = index.verify(pin.tag, pin.digest)
-  console.log(`OpenCode ${pin.tag} · ${pin.packages.length} 个引擎包、${pin.patches.length} 个产品补丁校验通过`)
+  console.log(`OpenCode ${pin.tag} · ${pin.packages.length} 个引擎包、${patchesFor(pin.tag).length} 个产品补丁校验通过`)
   if (process.argv[2] === "update") await update(process.argv[3] ?? "", index, before, dir)
 })

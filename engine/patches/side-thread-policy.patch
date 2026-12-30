@@ -1,0 +1,60 @@
+diff --git a/packages/core/src/permission.ts b/packages/core/src/permission.ts
+index 310bb132e4..c2bb8e9342 100644
+--- a/packages/core/src/permission.ts
++++ b/packages/core/src/permission.ts
+@@ -364,7 +364,8 @@ const layer = Layer.effect(
+         effect,
+       })
+       const unattended = yield* Unattended
+-      if (event.effect !== "deny" && policy?.effect === "ask") {
++      const handoff = input.action === "handoff" && input.metadata?.required === true
++      if (event.effect !== "deny" && (policy?.effect === "ask" || handoff)) {
+         if (unattended === undefined)
+           return { effect: "ask" as const, message: event.message, policy: effective, required: true, aliases }
+         return {
+diff --git a/packages/core/test/permission.test.ts b/packages/core/test/permission.test.ts
+index 7ffca50563..725baf593c 100644
+--- a/packages/core/test/permission.test.ts
++++ b/packages/core/test/permission.test.ts
+@@ -397,6 +397,25 @@ describe("Permission", () => {
+     }),
+   )
+
++  it.effect("requires approval for every side thread handoff even if a rule allows it", () =>
++    Effect.gen(function* () {
++      yield* setup([{ action: "handoff", resource: "*", effect: "allow" }])
++      const input = {
++        action: "handoff",
++        resources: ["*"],
++        metadata: { message: "Proceed with this change", required: true },
++      }
++      const { service, request, fiber } = yield* waitForRequest(input)
++      expect(request.metadata).toEqual(input.metadata)
++      expect(request.save).toBeUndefined()
++      yield* service.reply({ requestID: request.id, reply: "once" })
++      yield* Fiber.join(fiber)
++      expect(yield* service.allows(assertion(input))).toBe(false)
++      yield* setRules([{ action: "handoff", resource: "*", effect: "deny" }])
++      expect(yield* service.assert(assertion(input)).pipe(Effect.flip)).toBeInstanceOf(Permission.BlockedError)
++    }),
++  )
++
+   it.effect("reports whether a request is already allowed without asking", () =>
+     Effect.gen(function* () {
+       yield* setup([])
+diff --git a/packages/server/src/handlers/session.ts b/packages/server/src/handlers/session.ts
+index ffe965be02..1157a97174 100644
+--- a/packages/server/src/handlers/session.ts
++++ b/packages/server/src/handlers/session.ts
+@@ -277,6 +277,11 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
+       .handle(
+         "session.side.create",
+         Effect.fnUntraced(function* (ctx) {
++          if (!(yield* Flag.enabled("side_threads")))
++            return yield* new InvalidRequestError({
++              kind: "side_threads_disabled",
++              message: "Side threads are off. Enable side_threads to start a new one.",
++            })
+           return {
+             data: yield* session.createSide({ sessionID: ctx.params.sessionID, question: ctx.payload.question }).pipe(
+               Effect.catchIf(

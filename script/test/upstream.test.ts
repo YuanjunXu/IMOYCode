@@ -35,7 +35,7 @@ function repo(path: string) {
   return git
 }
 
-function setup(dir: string) {
+function setup(dir: string, nextDiscovery?: string) {
   const remote = join(dir, "remote")
   const source = join(dir, "source")
   const local = join(dir, "imoy")
@@ -43,6 +43,7 @@ function setup(dir: string) {
   const upstream = repo(source)
   upstream("remote", "add", "origin", remote)
   repo(local)
+  save(local, "packages/product/loader.ts", readFileSync(join(root, "packages/product/loader.ts"), "utf8"))
   for (const file of [
     "upstream.ts",
     "engine.ts",
@@ -59,24 +60,23 @@ function setup(dir: string) {
     "packages/core/flags.ts": 'const ui = ["no_project"]\n',
     "packages/core/src/models-dev/snapshot.txt": { current: { models: { old: {}, retained: {} } } },
     "packages/util/package.json": { version: "1.0.2" },
-    "packages/util/src/global.ts": 'const app = "opencode"\n',
+    "packages/util/src/legacy.ts": 'const app = "opencode"\n',
+    "packages/util/src/global.ts": readFileSync(join(root, "engine/packages/util/src/global.ts"), "utf8"),
+    "packages/util/src/global-roots.ts": "export function roots() {}\n",
+    "packages/core/src/config/discovery.ts": 'const names = ["opencode.json", "opencode.jsonc", ".opencode"]\n',
   }
   for (const [file, text] of Object.entries(base)) {
     save(remote, file, text)
-    save(
-      local,
-      "engine/" + file,
-      typeof text === "string"
-        ? text.replace("opencode", "imoycode").replace('["no_project"]', '["home_memory", "no_project"]')
-        : text,
-    )
+    save(local, "engine/" + file, text)
   }
+  save(local, "engine/packages/util/src/legacy.ts", 'const app = "imoycode"\n')
+  save(local, "engine/packages/core/flags.ts", 'const ui = ["home_memory", "no_project"]\n')
   const patch = (file: string, before: string, after: string) =>
     `--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-${before}\n+${after}\n`
   save(
     local,
-    "engine/patches/data-root.patch",
-    patch("packages/util/src/global.ts", 'const app = "opencode"', 'const app = "imoycode"'),
+    "engine/patches/legacy.patch",
+    patch("packages/util/src/legacy.ts", 'const app = "opencode"', 'const app = "imoycode"'),
   )
   save(
     local,
@@ -106,10 +106,12 @@ function setup(dir: string) {
     tag: "v1.0.2",
     commit: git("rev-parse", "HEAD"),
     packages: ["core", "util"],
-    patches: ["data-root", "flags"],
+    patches: ["legacy", "flags"],
+    patchesByTag: { "v1.0.10": ["flags"] },
     digest: createHash("sha256").update(entries.sort().join("\n")).digest("hex"),
   })
   save(remote, "packages/core/package.json", { version: "1.0.10", dependencies: { example: "1.2.3" } })
+  if (nextDiscovery) save(remote, "packages/core/src/config/discovery.ts", nextDiscovery)
   save(remote, "packages/core/flags.ts", 'const ui = ["side_threads"]\n')
   save(remote, "packages/util/package.json", { version: "1.0.10" })
   save(remote, "packages/core/src/new.ts", "new\n")
@@ -201,15 +203,29 @@ test("引擎预演不写盘，更新前保存报告，更新仅触及清单内�
     expect(read("dist/upstream/v1.0.2-to-v1.0.10.md")).toContain("Added search")
     expect(JSON.parse(read("engine/upstream.json")).tag).toBe("v1.0.10")
     expect(read("engine/packages/core/src/new.ts")).toBe("new\n")
-    expect(read("engine/packages/util/src/global.ts")).toContain('"imoycode"')
+    expect(read("engine/packages/util/src/legacy.ts")).toContain('"opencode"')
     expect(read("engine/packages/core/flags.ts")).toBe('const ui = ["home_memory", "side_threads"]\n')
-    expect(run("script/engine.ts", "check")).toContain("校验通过")
+    expect(run("script/engine.ts", "check")).toContain("1 个产品补丁校验通过")
     expect(existsSync(join(local, "engine/packages/new-module"))).toBe(false)
     for (const file of custom) expect(read(file)).toBe("custom /api/old\n")
     expect(run("script/engine.ts", "update", "v1.0.2")).toContain("引擎已更新至 v1.0.2")
     expect(read("hook.index")).toBe("unchanged")
+    expect(read("engine/packages/util/src/legacy.ts")).toContain('"imoycode"')
     expect(read("engine/packages/core/flags.ts")).toBe('const ui = ["home_memory", "no_project"]\n')
-    expect(run("script/engine.ts", "check")).toContain("校验通过")
+    expect(run("script/engine.ts", "check")).toContain("2 个产品补丁校验通过")
+  })
+}, 60000)
+
+test("上游改动导致配置目录映射失效时，预演会指出文件并保持当前版本", async () => {
+  await temporary(async (dir) => {
+    const { read, run } = setup(dir, 'const names = ["settings.json"]\n')
+    run("script/upstream.ts", "--fetch")
+    const pin = read("engine/upstream.json")
+    const file = "engine/packages/core/src/config/discovery.ts"
+    const source = read(file)
+    expect(() => run("script/engine.ts", "update", "v1.0.10", "--dry-run")).toThrow("路径适配 " + file)
+    expect(read("engine/upstream.json")).toBe(pin)
+    expect(read(file)).toBe(source)
   })
 }, 60000)
 

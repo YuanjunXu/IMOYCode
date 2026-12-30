@@ -105,7 +105,8 @@ cargo run --locked -p opencode-storage --bin imoy-restore
 | --- | --- |
 | [engine/packages](engine/packages) | 固定版本的 SDK、Core、Server、Client、协议与运行依赖，范围见[上游清单](engine/upstream.json) |
 | [engine/packages/process-daemon](engine/packages/process-daemon) | Rust 持久化终端服务源码，随引擎校验和更新 |
-| [engine/src](engine/src) | IMOY 维护的适配层，提供嵌入式 SDK、服务入口和数据库路径等共用逻辑 |
+| [engine/src](engine/src) | IMOY 引擎适配层，提供嵌入式 SDK、服务入口、数据库路径和实验开关读写 |
+| [engine/patches](engine/patches) | 需要由引擎执行或修复的行为，按功能单独维护 |
 | [packages/product](packages/product) | 开发和打包共用的目录、环境变量及提示词适配 |
 | [packages/cli](packages/cli) | Bun 和 TypeScript 命令行、服务进程管理、端口和配置 |
 | [packages/tui](packages/tui) | OpenTUI 和 Solid 终端界面 |
@@ -121,6 +122,8 @@ cargo run --locked -p opencode-storage --bin imoy-restore
 | [patches](patches) | Bun 安装时应用的第三方依赖补丁 |
 
 桌面端自动启动或复用 IMOY CLI 提供的本地服务，终端使用同一个服务。CLI 通过 `@imoycode/engine/server` 接入引擎。需要在进程内直接调用 SDK 时使用 `openEngine()`，用完调用 `close()`。示例见[会话联调脚本](script/smoke.ts)。
+
+新增功能先检查[上游插件接口](engine/packages/plugin/src/README.md)和现有 SDK。产品逻辑放在对应客户端、插件或 `packages/product/` 中。多端复用的引擎调用由 `engine/src/` 封装，例如 [updateFlags](engine/src/flag.ts) 在写入配置后重载服务。目录由 [paths.ts](packages/product/paths.ts) 解析，数据库文件名由 [database.ts](engine/src/database.ts) 确定。CLI 通过[服务注册信息](packages/cli/src/services/service-registration.ts)和上游版本回调校验产品版本与引擎标签。
 
 ## 配置与数据
 
@@ -216,7 +219,7 @@ $tag = Read-Host '输入目标 OpenCode 标签，例如 v2.7.0'
 .\bun.ps1 run engine:update $tag --dry-run
 ```
 
-预演只打印差异摘要并检查补丁能否应用。正式更新在应用补丁前自动保存完整报告，核对目标版本及依赖变化后再执行。
+预演在临时索引中试装目标版本的补丁，并检查 IMOY 数据目录和配置文件名的映射。预演不会改写源码或版本清单。正式更新在应用补丁前自动保存完整报告，核对目标版本及依赖变化后再执行。
 
 ```powershell
 .\bun.ps1 run engine:update $tag
@@ -226,19 +229,20 @@ $tag = Read-Host '输入目标 OpenCode 标签，例如 v2.7.0'
 .\bun.ps1 run build:desktop
 ```
 
-同步范围限于清单列出的引擎包、`engine/LICENSE` 和版本清单。遇到上游新增工作区依赖、根目录依赖版本表或补丁变化，需要单独核对 `package.json`、`patches/` 与 `bun.lock`。仓库外直接使用源码 SDK 时，先预加载 [preload.ts](packages/product/preload.ts)。
+同步范围限于清单列出的引擎包、`engine/LICENSE` 和版本清单。遇到上游新增工作区依赖、根目录依赖版本表或补丁变化，需要单独核对 `package.json`、`patches/` 与 `bun.lock`。在 Bun 中调用 `openEngine()` 会自动加载产品路径适配。若还需要提前导入其他 OpenCode 模块，请先预加载 [preload.ts](packages/product/preload.ts)。
 
 ### 维护引擎补丁
 
-[引擎清单](engine/upstream.json) 中的 `digest` 对应未经修改的上游文件。`engine:check` 在临时 Git 索引中按 `patches` 的逆序撤销[产品补丁](engine/patches)，再核对摘要。更新时先核对目标上游版本，再按清单顺序应用补丁。未登记的改动、缺失的补丁或冲突均会中止更新。
+[引擎清单](engine/upstream.json) 中的 `digest` 对应未经修改的上游文件。`engine:check` 在临时 Git 索引中逆序撤销当前版本的[产品补丁](engine/patches)，再核对摘要。更新时先核对目标上游版本，再按目标清单顺序应用补丁。未登记的改动、缺失的补丁或冲突均会中止更新。
+
+`patches` 列出默认补丁，`patchesByTag` 为指定版本提供完整的替代清单，空数组表示该版本无需补丁。例如 `v2.6.7` 仅使用该版本的实验配置补丁。若新版已吸收某项修复，可以先为旧版保留原清单，再从默认清单中移除该补丁。回退引擎源码时仍需核对旧版能否满足当前客户端的接口要求。
 
 补丁路径以 `engine/` 为基准。优先读取 `engine/patches/<标签>/<名称>.patch`，缺少该版本的专用文件时使用 `engine/patches/<名称>.patch`。遇到上下文冲突时，保留当前版本的补丁，在目标版本目录中调整冲突项并重新预演。修改配置结构后运行 `client:generate --check` 核对生成客户端。
 
 | 补丁 | 作用 |
 | --- | --- |
-| `data-root` | 保留原有目录标识，由[产品适配层](packages/product/loader.ts)在源码启动和构建时映射至 IMOY 数据目录。 |
-| `home-memory` | 保留长期记忆的配置写入、清除及生成接口。 |
-| `flags` | 保留 `home_memory`，向客户端提供默认关闭的 `side_threads` 和 `tool_updates` 及其配置写入接口。旁支向主会话交接需逐次确认。 |
-| `service-engine` | 本机服务注册时单独记录引擎标签。桌面端和 TUI 启动托管服务时同时核对产品版本和引擎标签，沿用 `service-local.json` 和 `imoy-local.db`。 |
+| `experimental-config` | 复用服务端配置写入及重载机制，按配置契约允许写入或清除 `home_memory`、`mcp_apps`、`side_threads`、`tool_updates`。后两项须显式开启。 |
+| `side-thread-policy` | 服务端按会话所在项目检查旁支开关，交接到主会话前逐次确认。 |
+| `handoff-questions` | 按旁支起始消息截取用户提问，避免把同一毫秒内从主会话复制的消息重复交接。 |
 
 上游版权及许可见 [LICENSE](LICENSE) 和 [engine/LICENSE](engine/LICENSE)。
