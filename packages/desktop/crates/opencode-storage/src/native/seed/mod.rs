@@ -37,6 +37,7 @@ mod image;
 mod json;
 mod legacy;
 mod leveldb;
+pub mod local;
 mod merge;
 mod panels;
 mod plugins;
@@ -230,6 +231,7 @@ fn parse_window_frame(v: &Value, default_size: (u32, u32)) -> Option<WindowFrame
     })
 }
 
+#[derive(Default)]
 pub(crate) struct SeedBundle {
     pub(super) global_rows: Vec<(String, String, String)>,
     pub(super) window_rows: Vec<(String, String, String)>,
@@ -727,6 +729,25 @@ impl Collected {
             cache.set("opencode.settings", SETTINGS_LOGICAL_FRAME_KEY.to_owned(), Some("true".into()));
         }
         Some(boot_record::from_cache(&cache))
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Source {
+    Desktop(Vec<PathBuf>),
+    Local(PathBuf),
+}
+
+impl Default for Source {
+    fn default() -> Self { Self::Desktop(Vec::new()) }
+}
+
+impl Source {
+    pub(crate) fn collect(&self, scratch_parent: &Path, now_ms: i64) -> Collected {
+        match self {
+            Self::Desktop(dirs) => collect(dirs, scratch_parent, now_ms),
+            Self::Local(db) => local::collect(db, scratch_parent),
+        }
     }
 }
 

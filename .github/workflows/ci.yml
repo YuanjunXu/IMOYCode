@@ -1,17 +1,16 @@
 name: CI
 
 on:
-  pull_request:
-    branches: [dev, main]
-  push:
-    branches: [dev]
+  schedule:
+    # Daily at 02:30 Beijing time (UTC+8) on the default branch.
+    - cron: '30 18 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -26,7 +25,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
           lfs: false
 
       - name: Install locked dependencies
@@ -49,18 +47,8 @@ jobs:
       - name: Test SDK and CLI session storage
         run: ./bun.ps1 run engine:smoke
 
-      # The first parent of GitHub's PR merge commit is the base branch.
-      - name: Build desktop for main or a manual run
-        if: github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
+      - name: Build desktop on manual runs
+        if: github.event_name == 'workflow_dispatch'
         env:
           IMOY_BUNDLE_BROWSER_ENGINE: "0"
-        run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
-            $files = git diff --name-only HEAD^1 HEAD
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-            if (!($files -cnotmatch '^(docs/|\.github/|[^/]+\.md$|LICENSE$)')) {
-              Write-Host 'Only documentation or repository settings changed.'
-              exit 0
-            }
-          }
-          ./bun.ps1 run build:desktop
+        run: ./bun.ps1 run build:desktop

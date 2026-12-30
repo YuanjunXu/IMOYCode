@@ -100,13 +100,6 @@ fn auto_check_enabled() -> bool {
         .unwrap_or(true)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn install_on_quit_enabled() -> bool {
-    crate::plugin_host::stores::text("updater", "plugin.updater", "installOnQuit")
-        .and_then(|raw| parse_bool_pref(&raw))
-        .unwrap_or(false)
-}
-
 /// Why updates are off: the isolated-run text when the updater said so (`ISOLATED`), else the
 /// package-manager text `action.ts` shows.
 fn disabled_description(error: Option<&str>) -> String {
@@ -218,7 +211,7 @@ fn view(app: &App, p: &Pal) -> El {
 
         if cfg!(any(target_os = "macos", windows)) || opencode_feature_updater::supports_install_on_quit(app) {
             let quit_disabled = pref_disabled || phase == Some("download-required");
-            let quit_on = !quit_disabled && install_on_quit_enabled();
+            let quit_on = !quit_disabled && crate::updater::install_on_quit_pref();
             let quit_title = msg("installOnQuit.title", "Install updates on quit");
             let quit_desc = msg(
                 "installOnQuit.description",

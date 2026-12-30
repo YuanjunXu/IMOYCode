@@ -113,8 +113,10 @@ pub trait UpdaterHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
 }
 
 static CONFIG: OnceLock<UpdaterConfig> = OnceLock::new();
+pub const DEFAULT_INSTALL_ON_QUIT: bool = cfg!(windows)
+    && matches!(option_env!("IMOY_RUNE_BUILD_CHANNEL"), Some(ch) if matches!(ch.as_bytes(), b"stable"));
 pub(crate) static AUTO_CHECK_PREF: AtomicBool = AtomicBool::new(true);
-pub(crate) static INSTALL_ON_QUIT_PREF: AtomicBool = AtomicBool::new(false);
+pub(crate) static INSTALL_ON_QUIT_PREF: AtomicBool = AtomicBool::new(DEFAULT_INSTALL_ON_QUIT);
 
 const DEFAULT_BUILD: BuildInfo = BuildInfo {
     channel: "local",

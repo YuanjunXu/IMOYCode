@@ -53,8 +53,8 @@ pub struct StorageConfig {
     /// The folder the files Rune kept before the database live in (`%APPDATA%\rune-opencode`);
     /// none skips the import.
     pub(crate) import: Option<ImportConfig>,
-    /// Desktop's `userData` folders to seed a fresh profile from, newest data wins.
-    pub(crate) official: Vec<PathBuf>,
+    /// Read-only source used only when seeding a fresh profile.
+    pub(crate) seed: seed::Source,
     /// Wall-clock milliseconds since the epoch, for `updated_at` (injected: the workspace forbids
     /// `SystemTime::now` outside its config).
     pub(crate) clock: fn() -> i64,
@@ -77,7 +77,7 @@ pub(crate) struct EarlyCache {
 
 impl StorageConfig {
     pub fn native(path: impl Into<PathBuf>, clock: fn() -> i64) -> StorageConfig {
-        StorageConfig { path: path.into(), import: None, official: Vec::new(), clock, early: Vec::new(), after_claim: false, on_packet: None }
+        StorageConfig { path: path.into(), import: None, seed: seed::Source::default(), clock, early: Vec::new(), after_claim: false, on_packet: None }
     }
 
     /// The record's raw read starts at once; SQLite's open, which takes the file's exclusive
@@ -126,7 +126,13 @@ impl StorageConfig {
     /// Desktop's `userData` folders (`ai.opencode.desktop`, `.beta`, `.dev`) to seed a fresh
     /// profile from after the first frame. Opened read-only; never written.
     pub fn official(mut self, dirs: Vec<PathBuf>) -> StorageConfig {
-        self.official = dirs;
+        self.seed = seed::Source::Desktop(dirs);
+        self
+    }
+
+    /// Import compatible preferences from the earlier local IMOY package on first run.
+    pub fn local_profile(mut self, db: PathBuf) -> StorageConfig {
+        self.seed = seed::Source::Local(db);
         self
     }
 }

@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use super::json;
 use super::server::{scrub_server_key, union_http};
 
-fn fill_objects(rune: &mut Value, desktop: Value) {
+pub(super) fn fill_objects(rune: &mut Value, desktop: Value) {
     if let (Value::Object(to), Value::Object(from)) = (rune, desktop) {
         for (k, v) in from {
             if let Some(existing) = to.get_mut(&k) {

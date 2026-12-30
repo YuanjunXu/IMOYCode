@@ -59,15 +59,32 @@ IMOY 提供 Windows 桌面端、命令行和终端界面。你可以在桌面端
 
 安装后，在 IMOY「设置 → 偏好设置 → 常规」中打开「开机自动启动」，下次登录 Windows 时就会自动打开 IMOY。此选项默认关闭，仅对当前用户生效。关闭开关或卸载应用会移除该安装版本的启动项。如果在任务管理器中禁用了启动项，可在 Windows「设置 → 应用 → 启动」中重新启用 IMOY。
 
-在 Windows「设置 → 应用 → 已安装的应用」中卸载 IMOY，默认保留数据。检测到独立 CLI、Web 端、其他桌面版本或独立服务时，卸载窗口会提示并隐藏清除选项。否则可勾选「同时清除数据目录」，删除默认目录中由 IMOY 管理的会话、配置、缓存及当前桌面版本的数据，保留项目文件和外部自定义目录。
+双击安装目录中与 `IMOY.exe` 同级的 `Uninstall.exe`，或在 Windows「设置 → 应用 → 已安装的应用」中选择卸载 IMOY。两种方式都会打开卸载确认窗口。如果旧版安装目录中没有 `Uninstall.exe`，也可以在该目录的 PowerShell 中运行 `.\IMOY.exe --uninstall`。
+
+卸载默认保留数据。检测到独立 CLI、Web 端、其他桌面版本或独立服务时，卸载窗口会提示并隐藏清除选项。否则可勾选「同时清除数据目录」，删除默认目录中由 IMOY 管理的会话、配置、缓存及当前桌面版本的数据，保留项目文件和外部自定义目录。
 
 卸载程序会检查系统安装记录、命令搜索路径、常用安装目录和本地服务。独立 CLI 和本地 Web 服务启动时也会在 `~/.imoy/state/clients/` 记录入口路径。入口移除后，记录不再阻止清理。桌面端随附的 CLI 不计为独立安装。放在其他位置、未登记且从未运行过的便携版可能无法识别，仍需共享数据时请保留默认选项。
 
 ### Windows 桌面自动更新
 
-从 [GitHub Releases](https://github.com/YuanjunXu/IMOYCode/releases/latest) 安装正式版后，IMOY 默认在启动约 10 秒后检查更新，此后每 10 分钟检查一次。发现新版本后自动下载并校验，按提示重启安装。在「设置 → 偏好设置 → 常规」可手动检查、关闭自动检查或开启「退出时安装」。设置环境变量 `IMOY_DISABLE_AUTOUPDATE=1` 可禁用更新器。
+Windows 正式版默认在启动约 10 秒后从 [GitHub Releases](https://github.com/YuanjunXu/IMOYCode/releases/latest) 检查最新正式版，此后每 10 分钟检查一次。发现更高版本后，IMOY 会在后台下载并校验更新，正常退出时自动安装。也可以按提示立即重启安装。
 
-旧版 `local` 安装包没有接入更新源，首次切换请手动安装正式版。请先退出旧版，保留数据，使用正式版安装程序选择的目录。旧版与正式版使用不同的 Windows 注册标识。调试包、未注册的解压目录和本地 `package:win64` 包不参与正式版更新。
+在「设置 → 偏好设置 → 常规」可手动检查更新，或分别关闭「自动检查更新」和「退出时安装更新」。已保存的选择会保留。已发布的 `v0.1.0` 默认仅自动检查和下载，可在同一位置开启「退出时安装更新」。设置环境变量 `IMOY_DISABLE_AUTOUPDATE=1` 可禁用更新器。
+
+旧版 `local` 安装包没有接入更新源，首次切换请手动安装正式版。请先退出旧版，保留数据，使用正式版安装程序选择的目录。部分早期本地包与正式版共用 Windows 卸载记录。新版 `package:win64` 使用独立的卸载记录和 `IMOY (Local)` 快捷方式，与正式版并存时请选择不同的安装目录。调试包、未注册的解压目录和本地 `package:win64` 包不参与正式版更新。
+
+**从本地安装包迁移桌面偏好**
+
+同一渠道重装会继续使用保留的桌面数据库。本地版和正式版分开保存桌面状态。新版 Windows 正式版首次建库时会从本地版导入本机项目、置顶会话、模型选择和偏好。两边后续各自保存。远程连接、授权、窗口、草稿和待发送消息不跨渠道导入。
+
+已经启动过正式版的用户，可在有 Rust 构建环境的 Windows 上从仓库根目录运行以下命令预览合并内容。
+
+```powershell
+Set-Location packages/desktop
+cargo run --locked -p opencode-storage --bin imoy-restore
+```
+
+完全退出两个版本（包括托盘）后，在同一目录运行 `cargo run --locked -p opencode-storage --bin imoy-restore -- --apply`。工具会先将正式版数据库和未合并的写入日志备份到正式版数据目录下的 `before-import-<时间戳>/`。默认保留正式版已有的值。要优先恢复本地版的偏好设置，可使用 `-- --prefer-local-settings` 预览，再用 `-- --prefer-local-settings --apply` 写入。两种方式都会保留正式版已有的会话模型选择和置顶顺序。
 
 **首次配置发布**
 
@@ -116,7 +133,9 @@ IMOY 提供 Windows 桌面端、命令行和终端界面。你可以在桌面端
 | 服务注册文件 | `~/.imoy/state/service-local.json` |
 | 全局配置 | `~/.imoy/config/imoy.json` 或 `imoy.jsonc` |
 | 缓存、工具、日志和临时文件 | `~/.imoy/` 下的 `cache/`、`bin/`、`logs/`、`tmp/` |
-| 桌面端窗口、选项和草稿 | `~/.imoy/desktop/`，调试版和发布版分开保存 |
+| 本地安装包的项目列表、偏好和草稿 | `~/.imoy/desktop/data/imoy-desktop/imoy.sqlite` |
+| 正式版的项目列表、偏好和草稿 | `~/.imoy/desktop/data/imoy-desktop.stable/imoy.sqlite` |
+| 调试版的项目列表、偏好和草稿 | `~/.imoy/desktop/data/imoy-desktop.debug/imoy.sqlite` |
 
 桌面端自动创建默认项目并始终保留。其他本机目录只有在用户主动添加后才会列为项目。关闭项目后，对话仍可在「最近」中访问，重新打开同一目录即可恢复项目下的对话列表。
 

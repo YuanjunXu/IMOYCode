@@ -18,6 +18,7 @@ function create(deps) {
         releaseNotes,
         autoCheck,
         installOnQuit,
+        defaultInstallOnQuit,
         changed,
         isDesktop,
         isMacOrWindows,
@@ -75,7 +76,7 @@ function create(deps) {
         const showInstallOnQuit = canInstallOnQuit(state);
         const installOnQuitDisabled = updaterDisabled || state.phase === "download-required";
         const autoCheckOn = boolPref(autoCheck.Get(), true);
-        const quitOn = boolPref(installOnQuit.Get(), false);
+        const quitOn = boolPref(installOnQuit.Get(), defaultInstallOnQuit);
         return v.Memo(
             "updates",
             `${current.label}:${current.description || ""}:${current.run || ""}:${enabled}:${updaterDisabled}:${showInstallOnQuit}:${installOnQuitDisabled}:${autoCheckOn}:${quitOn}:${changed.Version()}:${I18n.Locale().id}:${line || ""}:${busy}`,

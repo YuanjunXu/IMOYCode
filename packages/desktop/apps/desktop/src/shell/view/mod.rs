@@ -515,18 +515,29 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     let panel_left = if open { crate::panels::width::PANE_GAP } else { sb.panel_inset_x };
     let panel_right = if preview || (!s.settings_open() && s.side_open()) { crate::panels::width::PANE_GAP } else { sb.panel_inset_x };
     let panel_corners = if sb.narrow_bleed_x { [10.0, 10.0, 0.0, 0.0] } else { [SHELL_RADIUS; 4] };
+    let safe_frame = area.inset_l + area.inset_r + area.inset_b > 0.0 || sb.narrow_bleed_x;
+    let border_inset = opencode_ui::scroller::border_width(1.0);
     // 设置的侧栏和正文分别绘制边框，外层仅保留窗口边距。
     let sw = opencode_ui::style::settled_software();
     let surface = |frame: El| {
         let frame = frame.grow(1.0).shrink().min_w(0.0).min_h(0.0).ml(panel_left).mt(chrome().top()).mr(panel_right).mb(sb.panel_mb);
         if s.settings_open() { return frame; }
-        let frame = frame.fill(p.bg_base).border(1.0, p.border).border_layout().corners(panel_corners);
-        if sw {
-            let frame = frame.motion(Spring::NONE).motion_snaps();
-            if switching { frame.raise() } else { frame }
-        } else if switching { frame.motion(GLIDE).raise() } else { frame.motion(crate::panels::view::SIDE_SPRING).motion_snaps() }
+        let frame = frame.fill(p.bg_base).corners(panel_corners);
+        let frame = if safe_frame {
+            frame.border(1.0, p.border).border_layout()
+        } else {
+            // 底色铺满面板，空心描边由 Rune 分成四条窄带，独立于内容区的悬停重绘。
+            let border = el().key("panel-border")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .corners(panel_corners).border(1.0, p.border)
+                .transition(rune::Transition::none()).inert().a11y_hidden();
+            frame.padding(border_inset).child(border)
+        };
+        let motion = if sw { Spring::NONE } else if switching { GLIDE } else { crate::panels::view::SIDE_SPRING };
+        let frame = frame.motion(motion).motion_snaps();
+        if switching { frame.raise() } else { frame }
     };
-    let radius = panel_corners[0];
+    let radius = if safe_frame { panel_corners[0] } else { SHELL_RADIUS - border_inset };
     // The header and timeline backgrounds follow SHELL_TOP_CORNERS when the timeline owns the scroll layer.
     let top_r = if !s.narrow() && !s.settings_open() && session::pose::timeline_owns_pose(s).is_some() { 0.0 } else { radius };
     let bottom_switcher_shown = chrome().bottom && kb <= 0.0 && !kb_resizes;
@@ -587,7 +598,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
         .child(drop_overlay);
     #[cfg(not(target_arch = "wasm32"))]
     let page = crate::dropzone::page(page);
-    let panel = if area.inset_l + area.inset_r + area.inset_b > 0.0 || sb.narrow_bleed_x {
+    let panel = if safe_frame {
         surface(col().key("panel-frame").pl(area.inset_l).pr(area.inset_r).pb(sb.panel_pb)).child(page.grow(1.0).w_full().min_h(0.0))
     } else {
         surface(page)
