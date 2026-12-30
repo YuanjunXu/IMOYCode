@@ -4,7 +4,6 @@ import { join } from "node:path"
 
 // 开发和打包共用同一份转换，仅作用于随产品加载的引擎模块。
 const modules = [
-  "src/database",
   "packages/util/src/(?:global|global-roots|observability/logging)",
   "packages/client/src/pty-handoff",
   "packages/core/src/(?:config|config/discovery|config/plugin/source|plugin/plan|tool/plugin/cd)",
@@ -16,12 +15,9 @@ const modules = [
   "packages/core/src/plugin/provider/(?:opencode|claude-agent/claude/io)",
 ]
 const templates = "packages/core/src/(?:session/runner/prompt|plugin/(?:system-prompt|command))/[a-zA-Z0-9_.-]+"
-const skills = "packages/core/src/plugin/skill/(?:opencode|opencode-api|report)\\.md"
-const engine = join(import.meta.dirname, "../../engine")
-  .replaceAll("\\", "/")
-  .split("/")
-  .map(RegExp.escape)
-  .join("/")
+const skills = "packages/core/src/plugin/skill/(?:opencode|opencode-api|report|opencode/api(?:/[a-z0-9_-]+)*)\\.md"
+const engineRoot = join(import.meta.dirname, "../../engine")
+const engine = engineRoot.replaceAll("\\", "/").split("/").map(RegExp.escape).join("/")
 export const productFilter = new RegExp(
   ("^" + engine + "/(?:(?:" + modules.join("|") + ")\\.ts|" + templates + "\\.txt|" + skills + ")$").replaceAll(
     "/",
@@ -30,6 +26,27 @@ export const productFilter = new RegExp(
 )
 
 const paths = JSON.stringify(join(import.meta.dirname, "paths.ts").replaceAll("\\", "/"))
+
+// 升级前用目标版本源码检查目录映射，避免加载器未命中时退回上游目录。
+export function checkProductPaths(read: (file: string) => string) {
+  const check = (file: string, expected: string[]) => {
+    const path = join(engineRoot, file)
+    const source = productFilter.test(path) && productSource(path, read(file))
+    if (!source || expected.some((part) => !source.includes(part))) {
+      throw new Error(`请检查 IMOY 路径适配 engine/${file}`)
+    }
+  }
+  check("packages/util/src/global-roots.ts", [paths])
+  check("packages/util/src/global.ts", [
+    '"#global-roots"',
+    "tmp, bin, log } = roots(",
+    "\n  bin,",
+    "\n  log,",
+    "process.env.IMOY_TEST_HOME",
+    "process.env.IMOY_CONFIG_DIR",
+  ])
+  check("packages/core/src/config/discovery.ts", ['"imoy.json"', '"imoy.jsonc"', '".imoy"'])
+}
 
 const imageGenerationPrompt = [
   "When asked to create or edit an image, call this tool. A prompt alone leaves the request unfinished. In Code Mode, call `tools.generate_image` inside `execute`.",
@@ -41,7 +58,7 @@ const imageGenerationPrompt = [
 
 function promptSource(source: string) {
   return source
-    .replaceAll("OpenCode", "IMOY")
+    .replace(/\bOpenCode\b(?! (?:Go|Console|Zen|Web Search)\b)/g, "IMOY")
     .replaceAll("You are opencode,", "You are IMOY,")
     .replaceAll("~/.config/opencode/", "~/.imoy/config/")
     .replaceAll("$XDG_CONFIG_HOME/opencode/", "$XDG_CONFIG_HOME/imoy/")
@@ -63,7 +80,6 @@ export function productSource(file: string, source: string) {
   if (id.endsWith("/util/src/global-roots.ts")) return "export { roots } from " + paths
   if (id.endsWith("/util/src/global.ts")) {
     source = source
-      .replace('const app = "imoycode"', 'const app = "imoy"')
       .replace("const { data, cache, config, state, tmp }", "const { data, cache, config, state, tmp, bin, log }")
       .replace('bin: path.join(cache, "bin"),', "bin,")
       .replace('log: path.join(data, "log"),', "log,")
@@ -71,7 +87,6 @@ export function productSource(file: string, source: string) {
   if (id.endsWith("/util/src/observability/logging.ts")) {
     source = source.replaceAll("opencode.log", "imoy.log").replace("opencode-${channel", "imoy-${channel")
   }
-  if (id.endsWith("/engine/src/database.ts")) source = source.replaceAll("imoycode", "imoy")
   if (id.endsWith("/core/src/plugin/plan.ts")) {
     source = source.replace(
       'path.join(global.home, ".opencode", "plan")',

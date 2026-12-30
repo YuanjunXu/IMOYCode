@@ -23,7 +23,7 @@ use rune::time::Instant;
 use rune::{Cx, El, Tx};
 #[cfg(not(target_arch = "wasm32"))]
 use rune::{
-    Anim, Color, Direction, Easing, LineCap, LineJoin, Path, Shape, StrokeStyle, Transition,
+    Color, Direction, Easing, LineCap, LineJoin, Path, Shape, StrokeStyle, Transition,
     WakeKey, canvas, el,
 };
 
@@ -103,7 +103,27 @@ const WORDMARK_VIEW_H: f32 = 42.0;
 #[cfg(not(target_arch = "wasm32"))]
 fn wordmark_paths() -> &'static [Path] {
     static PATHS: OnceLock<[Path; wordmark::LETTERS.len()]> = OnceLock::new();
-    PATHS.get_or_init(wordmark::outlines)
+    PATHS.get_or_init(|| {
+        // 字标画布四周的留白不对称。按完整轮廓一次性居中，避免描边过程中位置随进度变化。
+        let mut paths = wordmark::outlines();
+        let (mut left, mut top) = (WORDMARK_VIEW_W, WORDMARK_VIEW_H);
+        let (mut right, mut bottom) = (0.0_f32, 0.0_f32);
+        for [x, y, w, h] in paths.iter().filter_map(Path::bounds) {
+            left = left.min(x);
+            top = top.min(y);
+            right = right.max(x + w);
+            bottom = bottom.max(y + h);
+        }
+        let dx = (WORDMARK_VIEW_W - left - right) * 0.5;
+        let dy = (WORDMARK_VIEW_H - top - bottom) * 0.5;
+        for path in &mut paths {
+            for [x, y] in path.subpaths.iter_mut().flat_map(|s| &mut s.points) {
+                *x += dx;
+                *y += dy;
+            }
+        }
+        paths
+    })
 }
 
 /// Stroke-draw progress sub-phase while [`State::Hydrating`] is active.
@@ -487,55 +507,15 @@ pub(crate) fn poll(s: &mut App, tx: &mut Tx) -> bool {
     changed
 }
 
-/// Computes the exact `[x, y, w, h]` of the New Session wordmark in `inner` view points, matching
-/// `draft.rs` (`48 + (0.25375 * panel_h - 48).max(0)`) and `features/egg/src/lib.rs::Geo::stage`
-/// (`78×14` whole-point pitch grid rounded inside `panel`) so the splash outline and New Session
-/// wordmark overlap with zero horizontal, vertical, or scale shift.
+/// 沿用字标的 78 × 14 网格，按整个启动页的可用尺寸缩放，避免侧栏影响位置和大小。
 #[cfg(not(target_arch = "wasm32"))]
-fn wordmark_rect(s: &App, cx: &Cx<App>, safe: [f32; 4]) -> ([f32; 2], [f32; 4]) {
-    let (raw_w, raw_h) = cx.window_size();
-    let win_w = (if raw_w > 0.0 { raw_w } else { 1280.0 } - safe[1] - safe[3]).max(0.0);
-    let win_h = (if raw_h > 0.0 { raw_h } else { 800.0 } - safe[0] - safe[2]).max(0.0);
-    let c = super::chrome();
-    let inset = if s.narrow() { 1.0 } else { 8.0 };
-    let sidebar_open = *s.sidebar_open && s.shows_sidebar();
-    let main_x = match *s.gestures.sidebar_drag {
-        super::sidebar::Resize::Dragging(from) if sidebar_open => from,
-        _ => s.sidebar_shown_w(),
-    };
-    let main = [main_x, c.main_top()];
-    let rtl = super::ui_direction() == Direction::Rtl;
-    let fallback_panel = [
-        if rtl { inset } else { main_x + inset },
-        c.top(),
-        (win_w - main_x - 2.0 * inset).max(0.0),
-        (win_h - c.top() - (8.0 + c.foot())).max(0.0),
-    ];
-    let [panel_x, panel_y, panel_w, panel_h] = cx
-        .layout("panel")
-        .filter(|r| r[2] > 0.0 && r[3] > 0.0)
-        .map(|r| [r[0] - safe[3], r[1] - safe[0], r[2], r[3]])
-        .unwrap_or(fallback_panel);
-    let draft_h = cx
-        .layout("draft")
-        .filter(|r| r[3] > 0.0)
-        .map(|r| r[3])
-        .unwrap_or_else(|| if *s.diag.debug { (panel_h - 28.0).max(0.0) } else { panel_h });
-    if panel_w <= 48.0 || draft_h <= 0.0 {
-        return (main, [0.0; 4]);
-    }
-    let pw = f64::from(panel_w);
-    let bw = 0.8 * (pw - 48.0).min(720.0);
-    let bh = bw * (f64::from(WORDMARK_VIEW_H) / f64::from(WORDMARK_VIEW_W));
-    let content = (pw - 48.0).min(880.0);
-    let bx = 24.0 + (pw - 48.0 - content) / 2.0 + (content - bw) / 2.0;
-    let by = f64::from(48.0 + (0.25375 * draft_h - 48.0).max(0.0));
-    let pitch = (bw / 78.0).round().max(3.0);
-    let stage_w = pitch * 78.0;
-    let stage_h = pitch * 14.0;
-    let stage_x = (bx + (bw - stage_w) / 2.0).round();
-    let stage_y = (by + (bh - stage_h) / 2.0).round();
-    (main, [panel_x + stage_x as f32, panel_y + stage_y as f32, stage_w as f32, stage_h as f32])
+fn wordmark_size(cx: &Cx<App>, safe: [f32; 4]) -> [f32; 2] {
+    let (w, h) = cx.window_size();
+    let width = (w - safe[1] - safe[3]).max(0.0);
+    let height = (h - safe[0] - safe[2]).max(0.0);
+    let span = 0.8 * (width - 48.0).min(720.0);
+    let pitch = (span / 78.0).round().max(3.0).min(width / 78.0).min(height / 14.0);
+    [78.0 * pitch, 14.0 * pitch]
 }
 
 /// 按每个字母的路径长度绘制，线宽保持 1 pt。
@@ -573,7 +553,8 @@ pub(super) fn view(s: &App, p: &Pal, cx: &Cx<App>, safe: [f32; 4], reduced_motio
         for _ in step(&mut state, Event::Activate { show: should_show(s), now, reduced_motion }) {}
         slot.state.set(state);
     }
-    let (draw_started, draw_done, opacity, fading) = match state {
+    let fading = matches!(state, State::Fading { .. });
+    let (draw_started, draw_done, fade_progress) = match state {
         State::Booting | State::Revealed => return None,
         State::Hydrating { started, draw } => {
             if should_reveal_immediately(s) {
@@ -581,7 +562,7 @@ pub(super) fn view(s: &App, p: &Pal, cx: &Cx<App>, safe: [f32; 4], reduced_motio
                 slot.state.set(state);
                 return None;
             }
-            (started, draw == DrawPhase::Complete, 1.0, false)
+            (started, draw == DrawPhase::Complete, 0.0)
         }
         State::FinishingDraw { draw_started, target_stamp } => {
             if should_abort_fade(s, target_stamp) || reduced_motion {
@@ -589,7 +570,7 @@ pub(super) fn view(s: &App, p: &Pal, cx: &Cx<App>, safe: [f32; 4], reduced_motio
                 slot.state.set(state);
                 return None;
             }
-            (draw_started, false, 1.0, false)
+            (draw_started, false, 0.0)
         }
         State::Fading { draw_started, started, target_stamp } => {
             if should_abort_fade(s, target_stamp) || reduced_motion {
@@ -598,8 +579,7 @@ pub(super) fn view(s: &App, p: &Pal, cx: &Cx<App>, safe: [f32; 4], reduced_motio
                 return None;
             }
             let t = (now.saturating_duration_since(started).as_secs_f32() / FADE_DURATION_SECS).clamp(0.0, 1.0);
-            let opacity = (1.0 - Easing::EASE_OUT.eval(t)).clamp(0.0, 1.0);
-            (draw_started, true, opacity, true)
+            (draw_started, true, Easing::EASE_OUT.eval(t))
         }
     };
 
@@ -613,34 +593,27 @@ pub(super) fn view(s: &App, p: &Pal, cx: &Cx<App>, safe: [f32; 4], reduced_motio
 
     let c = super::chrome();
     let top_pad = c.top();
-    let (main, [mark_x, mark_y, mark_w, mark_h]) = wordmark_rect(s, cx, safe);
-
-    let stroke = p.icon_faint.alpha(p.icon_faint.a * 0.5);
-    let mark = (mark_w > 0.0 && mark_h > 0.0).then(|| {
-        // Match `main-content`'s `.paint_contained(main)` so fractional-DPI pixel snapping aligns
-        // the splash outline with `draft.rs` / `egg::view::wordmark` to 0 px.
-        el().key("first-launch-splash-stage")
-            .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+    let [mark_w, mark_h] = wordmark_size(cx, safe);
+    // 新会话字标在面板中，先淡出居中的轮廓再揭开背景，避免同时出现两个字标。
+    let mark_opacity = (1.0 - 2.0 * fade_progress).clamp(0.0, 1.0);
+    let overlay_opacity = (2.0 - 2.0 * fade_progress).clamp(0.0, 1.0);
+    let mark = (mark_w > 0.0 && mark_h > 0.0 && mark_opacity > 0.0).then(|| {
+        let stroke = p.icon_faint.alpha(p.icon_faint.a * 0.5 * mark_opacity);
+        canvas(wordmark_shape(stroke, progress))
+            .key("first-launch-splash-mark")
+            .size(mark_w, mark_h)
             .dir(Direction::Ltr)
             .unmirrored()
-            .paint_contained(main)
-            .child(
-                canvas(wordmark_shape(stroke, progress))
-                    .key("first-launch-splash-mark")
-                    .absolute(mark_x, mark_y)
-                    .size(mark_w, mark_h)
-                    .dir(Direction::Ltr)
-                    .unmirrored(),
-            )
     });
 
     let mut overlay = el()
         .key("first-launch-splash")
         .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+        .center()
         .paint_order(100)
         .fill(p.bg_base)
-        .opacity(opacity)
-        .opacity_motion(Anim::INSTANT)
+        .opacity(overlay_opacity)
+        .instant_changes()
         .transition(Transition::none())
         .a11y_hidden()
         .children((!fading).then(|| {

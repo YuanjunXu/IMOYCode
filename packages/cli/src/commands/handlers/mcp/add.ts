@@ -22,7 +22,7 @@ export default Runtime.handler(
     if (url && hasCommand)
       return yield* Effect.fail(new Error("Provide either --url <url> or a command after --, not both"))
     if (!url && !hasCommand) return yield* Effect.fail(new Error("Provide either --url <url> or a command after --"))
-    if (url && !URL.canParse(url)) return yield* Effect.fail(new Error(`Invalid URL: ${url}`))
+    if (url && !URL.canParse(url)) return yield* Effect.fail(new Error("Invalid MCP server URL"))
     if (url && environment) return yield* Effect.fail(new Error("--env is only valid for local MCP servers"))
     if (hasCommand && headers) return yield* Effect.fail(new Error("--header is only valid for remote MCP servers"))
 

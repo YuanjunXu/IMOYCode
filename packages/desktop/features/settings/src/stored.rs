@@ -16,6 +16,7 @@ pub(crate) const GLOBAL: &str = "opencode.global.dat";
 const V3: &str = "settings.v3";
 const RUNE: &str = "rune.settings";
 const LANGUAGE: &str = "language";
+const FOLD_USER_DEFAULT_ON: &str = "foldUserMessagesDefaultOn";
 
 /// The flat keys kept in `settings.v3`, and where: (flat key, v3 section, v3 key).
 static SHARED: [(&str, &str, &str); 25] = [
@@ -63,8 +64,13 @@ pub fn load() -> Settings {
         (true, Some(rune), _) => rune,
         (_, rune, v3) => flat(rune.unwrap_or_else(|| json!({})), v3, language),
     };
-    let settings = Settings::from_json(&flat);
-    if before_split || corrupted_nav {
+    let mut settings = Settings::from_json(&flat);
+    // 旧版保存任一设置就会写入 false。只迁移一次，之后保留用户的关闭选择。
+    let migrate_fold = !settings.fold_user && flat[FOLD_USER_DEFAULT_ON].as_bool() != Some(true);
+    if migrate_fold {
+        settings.fold_user = true;
+    }
+    if before_split || corrupted_nav || migrate_fold {
         save(&settings);
     }
     settings
@@ -93,6 +99,7 @@ pub fn save(settings: &Settings) {
         Some(Value::String(locale)) => storage::write_json(GLOBAL, LANGUAGE, &json!({ "locale": locale })),
         _ => storage::delete(GLOBAL, LANGUAGE),
     }
+    rune.insert(FOLD_USER_DEFAULT_ON.into(), json!(true));
     storage::write_json(GLOBAL, RUNE, &Value::Object(rune));
 }
 

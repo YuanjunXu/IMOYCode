@@ -16,8 +16,8 @@ use crate::host::PanelsHost;
 use crate::resize::{DragAxis, DragDirection, ResizeEvent, StepOutcome, split_drag, step_resize_drag};
 use crate::state::{SPLIT_MIN_H, press_side_toggle, session_side_mut, side_open};
 use crate::width::{
-    DIVIDER_OVERHANG, DIVIDER_W, chat_width, session_row_available, session_width_max,
-    session_width_min, side_slot_width, side_width, split_ratio,
+    DIVIDER_OVERHANG, DIVIDER_W, TARGET_WIDTH_KEY, chat_width, session_row_available, session_width_max,
+    session_width_min, side_slot_width, side_width, split_ratio, timeline_width,
 };
 
 pub use crate::dock::{bottom_dock, bottom_dock_active, bottom_reserve_height};
@@ -210,9 +210,27 @@ pub fn resize_handle<H: PanelsHost + 'static>(host: &H, _p: &Pal, zoomed_w: f32)
     // width; removing the marker on release or landing refreshes cold row heights.
     let estimate = if !draft && (resizing_w || host.sidebar_flying() || side_flying) {
         let key = "timeline-estimate-width";
-        rune::memo::layout_with(key, |r| r[2])
+        let held = rune::memo::layout_with(key, |r| r[2])
             .or_else(|| rune::memo::layout_with("timeline", |r| r[2]))
-            .map(|held| el().key(key).absolute(0.0, 0.0).size(held, 0.0).inert())
+            .map(|w| el().key(key).absolute(0.0, 0.0).size(w, 0.0).inert());
+        // 拖动时按实际宽度排表，展开或收起面板时只计算一次目标列宽。
+        if resizing_w || host.narrow() || host.preview_fullscreen() {
+            held
+        } else {
+            let window = if zoomed_w > 0.0 {
+                zoomed_w
+            } else {
+                rune::memo::layout_with("window-main", |r| r[2])
+                    .or_else(|| rune::memo::layout_with("zoom", |r| r[2]))
+                    .unwrap_or_default()
+            };
+            let width = timeline_width(host, window);
+            let target = el().key(TARGET_WIDTH_KEY).absolute(0.0, 0.0).size(width, 0.0).inert();
+            Some(match held {
+                Some(marker) => marker.child(target),
+                None => target,
+            })
+        }
     } else {
         None
     };

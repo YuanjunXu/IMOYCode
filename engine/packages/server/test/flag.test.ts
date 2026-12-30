@@ -41,7 +41,8 @@ it.live("reports full_codemode on by default in dev builds", () =>
         home_memory: true,
         mcp_apps: true,
         sidebar_multi_select: true,
-        no_project: true,
+        side_threads: false,
+        tool_updates: false,
       },
     })
   }),
@@ -55,7 +56,8 @@ it.live("reports full_codemode off by default in releases", () =>
       home_memory: false,
       mcp_apps: false,
       sidebar_multi_select: false,
-      no_project: false,
+      side_threads: false,
+      tool_updates: false,
     })
   }),
 )
@@ -69,14 +71,16 @@ it.live("follows the project's opencode.json", () =>
       home_memory: false,
       mcp_apps: false,
       sidebar_multi_select: false,
-      no_project: false,
+      side_threads: false,
+      tool_updates: false,
     })
     expect(off.body.data).toEqual({
       full_codemode: false,
       home_memory: true,
       mcp_apps: true,
       sidebar_multi_select: true,
-      no_project: true,
+      side_threads: false,
+      tool_updates: false,
     })
   }),
 )
@@ -85,23 +89,25 @@ it.live("lets OPENCODE_FLAGS override config", () =>
   Effect.gen(function* () {
     const on = yield* request({
       channel: "latest",
-      overrides: "full_codemode",
-      project: { experimental: { full_codemode: false } },
+      overrides: "full_codemode,tool_updates",
+      project: { experimental: { full_codemode: false, tool_updates: false } },
     })
-    const off = yield* request({ channel: "dev", overrides: "-full_codemode" })
+    const off = yield* request({ channel: "dev", overrides: "-full_codemode,-home_memory,side_threads" })
     expect(on.body.data).toEqual({
       full_codemode: true,
       home_memory: false,
       mcp_apps: false,
       sidebar_multi_select: false,
-      no_project: false,
+      side_threads: false,
+      tool_updates: true,
     })
     expect(off.body.data).toEqual({
       full_codemode: false,
-      home_memory: true,
+      home_memory: false,
       mcp_apps: true,
       sidebar_multi_select: true,
-      no_project: true,
+      side_threads: true,
+      tool_updates: false,
     })
   }),
 )
@@ -109,6 +115,15 @@ it.live("lets OPENCODE_FLAGS override config", () =>
 it.live("only reports allowlisted flags", () =>
   Effect.gen(function* () {
     const result = yield* request({ channel: "dev", overrides: "all" })
-    expect(Object.keys(result.body.data)).toEqual(["full_codemode", "home_memory", "mcp_apps", "sidebar_multi_select", "no_project"])
+    expect(Object.keys(result.body.data)).toEqual([
+      "full_codemode",
+      "home_memory",
+      "mcp_apps",
+      "sidebar_multi_select",
+      "side_threads",
+      "tool_updates",
+    ])
+    expect(result.body.data.side_threads).toBe(false)
+    expect(result.body.data.tool_updates).toBe(false)
   }),
 )

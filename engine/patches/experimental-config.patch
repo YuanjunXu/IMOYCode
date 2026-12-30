@@ -1,0 +1,291 @@
+diff --git a/packages/client/src/effect/api/api.ts b/packages/client/src/effect/api/api.ts
+index c45cd06f55..646ba82657 100644
+--- a/packages/client/src/effect/api/api.ts
++++ b/packages/client/src/effect/api/api.ts
+@@ -3365,7 +3365,14 @@ export interface ConfigApi<E = never> {
+ export type ExperimentalConfigUpdateInput = {
+   readonly shell?: string | null | undefined
+   readonly agents?: { readonly [x: string]: { readonly model?: string | null | undefined } } | undefined
+-  readonly experimental?: { readonly mcp_apps?: boolean | null | undefined } | undefined
++  readonly experimental?:
++    | {
++        readonly home_memory?: boolean | null | undefined
++        readonly mcp_apps?: boolean | null | undefined
++        readonly side_threads?: boolean | null | undefined
++        readonly tool_updates?: boolean | null | undefined
++      }
++    | undefined
+ }
+ export type ExperimentalConfigUpdateOutput = void
+ export type ExperimentalConfigUpdateOperation<E = never> = (
+diff --git a/packages/client/src/promise/generated/types.ts b/packages/client/src/promise/generated/types.ts
+index 9d3c44e4c7..686ce4b69c 100644
+--- a/packages/client/src/promise/generated/types.ts
++++ b/packages/client/src/promise/generated/types.ts
+@@ -5912,7 +5912,14 @@ export type ConfigShellsOutput = Array<ConfigShellOption>
+ export type ExperimentalConfigUpdateInput = {
+   readonly shell?: string | null | undefined
+   readonly agents?: { readonly [x: string]: { readonly model?: string | null } } | undefined
+-  readonly experimental?: { readonly mcp_apps?: boolean | null } | undefined
++  readonly experimental?:
++    | {
++        readonly home_memory?: boolean | null
++        readonly mcp_apps?: boolean | null
++        readonly side_threads?: boolean | null
++        readonly tool_updates?: boolean | null
++      }
++    | undefined
+ }
+
+ export type ExperimentalConfigUpdateOutput = void
+diff --git a/packages/core/src/config.ts b/packages/core/src/config.ts
+index 1a8cfa1f8e..7fda2235f7 100644
+--- a/packages/core/src/config.ts
++++ b/packages/core/src/config.ts
+@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util"
+ import { isRecord } from "@opencode/util/record"
+ import { applyEdits, modify, type ParseError, parse } from "jsonc-parser"
+ import { Context, Effect, FiberHandle, FiberMap, Layer, Option, PubSub, Ref, Schema, Semaphore, Stream } from "effect"
+-import { Directory, Document, Info, type Patch, type Entry, Event } from "@opencode/schema/config"
++import { Directory, Document, Info, type Patch, type Entry, Event, writableFlags } from "@opencode/schema/config"
+ import { App } from "./app.js"
+ import { Credential } from "./credential.js"
+ import { FlagResolve } from "./flag/resolve.js"
+@@ -669,8 +669,12 @@ function applyPatch(text: string, patch: Patch) {
+         withShell,
+       )
+     : withShell
+-  if (patch.experimental?.mcp_apps === undefined) return withAgents
+-  return editConfigJson(withAgents, ["experimental", "mcp_apps"], patch.experimental.mcp_apps ?? undefined)
++  let updated = withAgents
++  for (const key of writableFlags) {
++    const value = patch.experimental?.[key]
++    if (value !== undefined) updated = editConfigJson(updated, ["experimental", key], value ?? undefined)
++  }
++  return updated
+ }
+
+ function applyAgentModelPatch(text: string, id: string, model: string | null) {
+diff --git a/packages/core/test/flag.test.ts b/packages/core/test/flag.test.ts
+index 512a47c44d..e2e46395df 100644
+--- a/packages/core/test/flag.test.ts
++++ b/packages/core/test/flag.test.ts
+@@ -35,6 +35,8 @@ const every = (state: Flag.State): Record<Flag.Key, Flag.State> => ({
+   ...Record.map(ConfigFlag.registry, () => state),
+   todo: { enabled: false, source: "default" },
+   model_speeds: { enabled: false, source: "default" },
++  side_threads: { enabled: false, source: "default" },
++  tool_updates: { enabled: false, source: "default" },
+ })
+
+ describe("Flag.resolve", () => {
+@@ -47,7 +49,7 @@ describe("Flag.resolve", () => {
+     expect(Flag.resolve({ entries: [], channel })).toEqual(every({ enabled, source: "default" }))
+   })
+
+-  test.each(["todo", "model_speeds"] as const)(
++  test.each(["todo", "model_speeds", "side_threads", "tool_updates"] as const)(
+     "%s is opt-in only: on only when named in OPENCODE_FLAGS or experimental.%s",
+     (key) => {
+       expect(Flag.resolve({ entries: [], channel: "dev", overrides: "all" })[key]).toEqual({
+diff --git a/packages/protocol/openapi.json b/packages/protocol/openapi.json
+index cb88ffd4ad..321c67a948 100644
+--- a/packages/protocol/openapi.json
++++ b/packages/protocol/openapi.json
+@@ -22453,6 +22453,16 @@
+           "experimental": {
+             "type": "object",
+             "properties": {
++              "home_memory": {
++                "anyOf": [
++                  {
++                    "type": "boolean"
++                  },
++                  {
++                    "type": "null"
++                  }
++                ]
++              },
+               "mcp_apps": {
+                 "anyOf": [
+                   {
+@@ -22462,6 +22472,26 @@
+                     "type": "null"
+                   }
+                 ]
++              },
++              "side_threads": {
++                "anyOf": [
++                  {
++                    "type": "boolean"
++                  },
++                  {
++                    "type": "null"
++                  }
++                ]
++              },
++              "tool_updates": {
++                "anyOf": [
++                  {
++                    "type": "boolean"
++                  },
++                  {
++                    "type": "null"
++                  }
++                ]
+               }
+             },
+             "additionalProperties": false
+diff --git a/packages/schema/src/config.ts b/packages/schema/src/config.ts
+index a2408300ca..4b3c731c32 100644
+--- a/packages/schema/src/config.ts
++++ b/packages/schema/src/config.ts
+@@ -1,6 +1,6 @@
+ export * as Config from "./config.js"
+
+-import { Schema } from "effect"
++import { Record, Schema } from "effect"
+ import { ephemeral, inventory } from "./event.js"
+ import { Permission } from "./permission.js"
+ import { AbsolutePath, optional } from "./schema.js"
+@@ -129,12 +129,18 @@ const AgentPatch = Schema.Struct({
+   model: Schema.NullOr(ConfigModel.Short).pipe(optional),
+ })
+
++const ExperimentalPatch = Schema.Struct({
++  home_memory: Schema.NullOr(Schema.Boolean).pipe(optional),
++  mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
++  side_threads: Schema.NullOr(Schema.Boolean).pipe(optional),
++  tool_updates: Schema.NullOr(Schema.Boolean).pipe(optional),
++})
++export const writableFlags = Record.keys(ExperimentalPatch.fields)
++
+ export const Patch = Schema.Struct({
+   shell: Schema.NullOr(Schema.String).pipe(optional),
+   agents: Schema.Record(Schema.NonEmptyString, AgentPatch).pipe(optional),
+-  experimental: Schema.Struct({
+-    mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
+-  }).pipe(optional),
++  experimental: ExperimentalPatch.pipe(optional),
+ }).annotate({ identifier: "Config.Patch" })
+ export interface Patch extends Schema.Schema.Type<typeof Patch> {}
+
+diff --git a/packages/schema/src/config/flag.ts b/packages/schema/src/config/flag.ts
+index c320617138..5c6cf976b3 100644
+--- a/packages/schema/src/config/flag.ts
++++ b/packages/schema/src/config/flag.ts
+@@ -51,9 +51,16 @@ export const registry = {
+ export type Key = keyof typeof registry
+
+ /** Flags the server reports to clients at `GET /api/experimental/flag`, so they can adapt their UI. */
+-export const ui: readonly Key[] = ["full_codemode", "mcp_apps", "sidebar_multi_select", "side_threads"]
++export const ui: readonly Key[] = [
++  "full_codemode",
++  "home_memory",
++  "mcp_apps",
++  "sidebar_multi_select",
++  "side_threads",
++  "tool_updates",
++]
+
+-export const optInOnly: ReadonlySet<Key> = new Set(["todo", "model_speeds"])
++export const optInOnly: ReadonlySet<Key> = new Set(["todo", "model_speeds", "side_threads", "tool_updates"])
+
+ /** Flags that stay off outside local and dev builds, whatever `OPENCODE_FLAGS` or config say. */
+ export const localOnly: ReadonlySet<Key> = new Set()
+diff --git a/packages/server/test/flag.test.ts b/packages/server/test/flag.test.ts
+index ccfd170812..46436b2adc 100644
+--- a/packages/server/test/flag.test.ts
++++ b/packages/server/test/flag.test.ts
+@@ -38,9 +38,11 @@ it.live("reports full_codemode on by default in dev builds", () =>
+       location: expect.objectContaining({ directory: result.project }),
+       data: {
+         full_codemode: true,
++        home_memory: true,
+         mcp_apps: true,
+         sidebar_multi_select: true,
+-        side_threads: true,
++        side_threads: false,
++        tool_updates: false,
+       },
+     })
+   }),
+@@ -51,9 +53,11 @@ it.live("reports full_codemode off by default in releases", () =>
+     const result = yield* request({ channel: "latest" })
+     expect(result.body.data).toEqual({
+       full_codemode: false,
++      home_memory: false,
+       mcp_apps: false,
+       sidebar_multi_select: false,
+       side_threads: false,
++      tool_updates: false,
+     })
+   }),
+ )
+@@ -64,15 +68,19 @@ it.live("follows the project's opencode.json", () =>
+     const off = yield* request({ channel: "dev", project: { experimental: { full_codemode: false } } })
+     expect(on.body.data).toEqual({
+       full_codemode: true,
++      home_memory: false,
+       mcp_apps: false,
+       sidebar_multi_select: false,
+       side_threads: false,
++      tool_updates: false,
+     })
+     expect(off.body.data).toEqual({
+       full_codemode: false,
++      home_memory: true,
+       mcp_apps: true,
+       sidebar_multi_select: true,
+-      side_threads: true,
++      side_threads: false,
++      tool_updates: false,
+     })
+   }),
+ )
+@@ -81,21 +89,25 @@ it.live("lets OPENCODE_FLAGS override config", () =>
+   Effect.gen(function* () {
+     const on = yield* request({
+       channel: "latest",
+-      overrides: "full_codemode",
+-      project: { experimental: { full_codemode: false } },
++      overrides: "full_codemode,tool_updates",
++      project: { experimental: { full_codemode: false, tool_updates: false } },
+     })
+-    const off = yield* request({ channel: "dev", overrides: "-full_codemode" })
++    const off = yield* request({ channel: "dev", overrides: "-full_codemode,-home_memory,side_threads" })
+     expect(on.body.data).toEqual({
+       full_codemode: true,
++      home_memory: false,
+       mcp_apps: false,
+       sidebar_multi_select: false,
+       side_threads: false,
++      tool_updates: true,
+     })
+     expect(off.body.data).toEqual({
+       full_codemode: false,
++      home_memory: false,
+       mcp_apps: true,
+       sidebar_multi_select: true,
+       side_threads: true,
++      tool_updates: false,
+     })
+   }),
+ )
+@@ -103,6 +115,15 @@ it.live("lets OPENCODE_FLAGS override config", () =>
+ it.live("only reports allowlisted flags", () =>
+   Effect.gen(function* () {
+     const result = yield* request({ channel: "dev", overrides: "all" })
+-    expect(Object.keys(result.body.data)).toEqual(["full_codemode", "mcp_apps", "sidebar_multi_select", "side_threads"])
++    expect(Object.keys(result.body.data)).toEqual([
++      "full_codemode",
++      "home_memory",
++      "mcp_apps",
++      "sidebar_multi_select",
++      "side_threads",
++      "tool_updates",
++    ])
++    expect(result.body.data.side_threads).toBe(false)
++    expect(result.body.data.tool_updates).toBe(false)
+   }),
+ )

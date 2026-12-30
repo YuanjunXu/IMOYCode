@@ -19,13 +19,12 @@ pub(super) struct ColState {
     rejected: bool,
     non_empty: usize,
     num_like: usize,
-    has_digit: bool,
 }
 
 impl ColState {
     #[inline]
     pub(super) const fn new(dash_end: usize, explicit: bool) -> Self {
-        Self { dash_end, rejected: explicit, non_empty: 0, num_like: 0, has_digit: false }
+        Self { dash_end, rejected: explicit, non_empty: 0, num_like: 0 }
     }
 
     #[inline]
@@ -35,10 +34,7 @@ impl ColState {
 
     #[inline]
     pub(super) fn is_numeric(self) -> bool {
-        !self.rejected
-            && self.non_empty > 0
-            && self.has_digit
-            && self.num_like * 100 >= self.non_empty * 65
+        !self.rejected && self.non_empty > 0 && self.num_like * 100 >= self.non_empty * 65
     }
 
     pub(super) fn push_cell(&mut self, cell: &str) {
@@ -47,19 +43,11 @@ impl ColState {
         }
         match classify_cell(cell) {
             CellClass::Empty => {}
-            CellClass::TooLong => self.rejected = true,
-            CellClass::NumLike => {
-                self.non_empty += 1;
-                self.num_like += 1;
-            }
             CellClass::Numeric => {
                 self.non_empty += 1;
                 self.num_like += 1;
-                self.has_digit = true;
             }
-            CellClass::Other => {
-                self.non_empty += 1;
-            }
+            CellClass::Other => self.non_empty += 1,
         }
     }
 }
@@ -204,24 +192,23 @@ impl OpenTable {
         if self.last_row_included { self.scan_pos } else { self.last_row_start }
     }
 
-    fn apply_sep_edits(&mut self, edits: &mut Vec<Edit>) -> bool {
-        self.sep_applied = true;
+    /// Reconciles the inserted `:` separator edits with the current `self.cols` numeric set,
+    /// returning `true` only when the set of right-aligned columns actually changed.
+    fn sync_sep_edits(&mut self, edits: &mut Vec<Edit>) -> bool {
         let insert_at = self.base_edits_len + self.header_edits_len;
-        let count = apply_sep_edits_at(&self.cols, insert_at, edits);
-        self.sep_edits_len = count;
-        count > 0
-    }
-
-    fn remove_sep_edits(&mut self, edits: &mut Vec<Edit>) -> bool {
-        self.sep_applied = false;
-        let had = self.sep_edits_len;
-        if had == 0 {
+        let cur = &edits[insert_at..insert_at + self.sep_edits_len];
+        let want = self.cols.iter().filter(|c| c.is_numeric()).map(|c| c.dash_end());
+        if self.sep_applied && cur.iter().map(|e| e.pos).eq(want) {
             return false;
         }
-        let insert_at = self.base_edits_len + self.header_edits_len;
-        edits.drain(insert_at..insert_at + had);
-        self.sep_edits_len = 0;
-        true
+        let had = self.sep_edits_len;
+        if had > 0 {
+            edits.drain(insert_at..insert_at + had);
+        }
+        let count = apply_sep_edits_at(&self.cols, insert_at, edits);
+        self.sep_edits_len = count;
+        self.sep_applied = true;
+        had > 0 || count > 0
     }
 
     /// Consumes newly arrived rows in `src[self.scan_pos..]` and keeps `edits` identical to a
@@ -263,9 +250,6 @@ impl OpenTable {
                 );
                 self.last_row_included = true;
             }
-            if self.sep_applied {
-                sep_changed |= self.remove_sep_edits(edits);
-            }
             self.last_row_start = r_start;
             self.last_row_end = r_end;
             self.scan_pos = r_next;
@@ -286,13 +270,12 @@ impl OpenTable {
                 );
                 self.last_row_included = true;
             }
-            if !self.sep_applied {
-                sep_changed |= self.apply_sep_edits(edits);
-            }
+            sep_changed |= self.sync_sep_edits(edits);
             return OpenAdvance::Closed { close_pos: self.scan_pos, sep_changed };
         }
 
         if self.scan_pos >= src.len() {
+            sep_changed |= self.sync_sep_edits(edits);
             return OpenAdvance::StillOpen { sep_changed };
         }
 
@@ -319,15 +302,9 @@ impl OpenTable {
             self.last_row_included = true;
         }
 
+        sep_changed |= self.sync_sep_edits(edits);
         if tail_is_row {
-            if self.sep_applied {
-                sep_changed |= self.remove_sep_edits(edits);
-            }
             return OpenAdvance::StillOpen { sep_changed };
-        }
-
-        if !self.sep_applied {
-            sep_changed |= self.apply_sep_edits(edits);
         }
         if tail_has_nl {
             OpenAdvance::Closed { close_pos: self.scan_pos, sep_changed }
@@ -339,33 +316,61 @@ impl OpenTable {
 
 enum CellClass {
     Empty,
-    TooLong,
-    NumLike,
     Numeric,
     Other,
 }
+
+const MAX_METRIC_CHARS: usize = 64;
+const MAX_FALLBACK_CHARS: usize = 42;
+
+/// Extra units from the optimal-table numeric grammar beyond [`UNITS`] (which stays focused on
+/// NBSP gluing in `table_fmt.rs`). Matched ASCII case-insensitively.
+const EXTRA_METRIC_UNITS: &[&str] = &[
+    "%", "x", "k", "m", "g", "t", "s", "b", "h", "d", "khz", "mhz", "ghz", "tok/s", "req/s",
+    "ops/s", "gb/s", "mb/s",
+];
 
 fn classify_cell(s: &str) -> CellClass {
     let trimmed = s.trim_matches(|c: char| matches!(c, '`' | '*') || c.is_whitespace());
     if trimmed.is_empty() {
         return CellClass::Empty;
     }
-    if memchr::memchr2(b'`', b'*', trimmed.as_bytes()).is_none() {
-        if trimmed.chars().nth(24).is_some() {
-            return CellClass::TooLong;
+    let bytes = trimmed.as_bytes();
+    if memchr::memchr3(b'`', b'*', b'[', bytes).is_none() && !trimmed.contains("~~") {
+        if trimmed.chars().nth(MAX_METRIC_CHARS).is_some() {
+            return CellClass::Other;
         }
         return classify_plain(trimmed);
     }
-    let mut buf = [0u8; 96];
+    // 仅用可见文本判断数值，跳过行内格式和链接地址。
+    let mut buf = [0u8; MAX_METRIC_CHARS * 4];
     let mut len = 0usize;
     let mut chars = 0usize;
     let mut tmp = [0u8; 4];
-    for ch in trimmed.chars() {
-        if matches!(ch, '`' | '*') {
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if matches!(bytes[i], b'`' | b'*') {
+            i += 1;
             continue;
         }
-        if chars == 24 {
-            return CellClass::TooLong;
+        if bytes[i] == b'~' && bytes.get(i + 1) == Some(&b'~') {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'[' {
+            i += 1;
+            continue;
+        }
+        if bytes[i] == b']' && bytes.get(i + 1) == Some(&b'(')
+            && let Some(rel) = memchr::memchr(b')', &bytes[i + 2..])
+        {
+            i += 3 + rel;
+            continue;
+        }
+        let Some(ch) = trimmed[i..].chars().next() else { break };
+        i += ch.len_utf8();
+        if chars == MAX_METRIC_CHARS {
+            return CellClass::Other;
         }
         let encoded = ch.encode_utf8(&mut tmp);
         buf[len..len + encoded.len()].copy_from_slice(encoded.as_bytes());
@@ -373,30 +378,97 @@ fn classify_cell(s: &str) -> CellClass {
         chars += 1;
     }
     match std::str::from_utf8(&buf[..len]) {
-        Ok(plain) => classify_plain(plain),
+        Ok(plain) => classify_plain(plain.trim()),
         Err(_) => CellClass::Other,
     }
 }
 
+fn is_placeholder(plain: &str) -> bool {
+    if matches!(plain, "—" | "–" | "-" | "..." | "…" | "暂无" | "无" | "未运行" | "不适用") {
+        return true;
+    }
+    ["n/a", "na", "never", "none", "not run", "skipped", "tbd"]
+        .iter()
+        .any(|kw| plain.eq_ignore_ascii_case(kw))
+}
+
 fn classify_plain(plain: &str) -> CellClass {
-    if matches!(plain, "—" | "–" | "-" | "n/a" | "N/A" | "never" | "none") {
-        CellClass::NumLike
-    } else if is_strict_numeric_metric(plain) {
+    if plain.is_empty() || is_placeholder(plain) {
+        CellClass::Empty
+    } else if is_iso_date(plain) || is_id_like(plain) {
+        CellClass::Other
+    } else if is_strict_numeric_metric(plain) || is_compound_numeric_fallback(plain) {
         CellClass::Numeric
     } else {
         CellClass::Other
     }
 }
 
-/// Accepts compact numeric/metric values (`4,221`, `~2,074 (2.0k)`, `1,807–1,853 px`, `255 (35%)`,
-/// `5.09–6.85 ms`, `-64%`, `$1.84`, `2.06×`), rejecting prose (`1. Clone repo`, `3 days ago`),
-/// ISO dates (`2026-12-08`), CLI flags (`-O2`, `--port 8080`), HTML tags, and hex commit SHAs.
-fn is_strict_numeric_metric(s: &str) -> bool {
-    // Reject ISO-like dates or multi-hyphen tokens.
-    if s.bytes().filter(|&b| b == b'-').count() >= 2 {
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && matches!(b[4], b'-' | b'/')
+        && b[7] == b[4]
+        && (b.starts_with(b"19") || b.starts_with(b"20"))
+        && b[..4].iter().all(u8::is_ascii_digit)
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[8..10].iter().all(u8::is_ascii_digit)
+}
+
+/// 版本号和短提交标识保持原有对齐。
+fn is_id_like(s: &str) -> bool {
+    let b = s.as_bytes();
+    if (7..=12).contains(&b.len())
+        && b.iter().all(u8::is_ascii_hexdigit)
+        && b.iter().any(u8::is_ascii_alphabetic)
+    {
+        return true;
+    }
+    let core = s.split(['-', '+']).next().unwrap_or(s);
+    !b.contains(&b' ')
+        && core.bytes().filter(|&c| c == b'.').count() >= 2
+        && core.split('.').all(|p| !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// 识别时间、比率和带说明的复合指标。
+fn is_compound_numeric_fallback(s: &str) -> bool {
+    if s.chars().nth(MAX_FALLBACK_CHARS).is_some() {
         return false;
     }
-    // Strip an optional trailing parenthetical metric like ` (2.0k)` or ` (35%)`.
+    let mut chars = s.chars();
+    let Some(mut first) = chars.next() else { return false };
+    if matches!(first, '~' | '≈' | '<' | '>' | '≤' | '≥' | '±' | '+' | '-' | '−') {
+        let Some(next) = chars.next() else { return false };
+        first = next;
+    }
+    if matches!(first, '$' | '€' | '£' | '¥') {
+        let Some(next) = chars.next() else { return false };
+        first = next;
+    }
+    if !first.is_ascii_digit() {
+        return false;
+    }
+    if s.split_whitespace().count() > 7 {
+        return false;
+    }
+    let mut digits = 0usize;
+    let mut letters = 0usize;
+    for ch in s.chars() {
+        if ch.is_ascii_digit() {
+            digits += 1;
+        } else if ch.is_alphabetic() {
+            letters += 1;
+        }
+    }
+    digits >= 2 && digits * 100 >= letters * 65
+}
+
+/// 识别带单位、区间或括号补充的数值。
+fn is_strict_numeric_metric(s: &str) -> bool {
+    if s.starts_with("--") {
+        return false;
+    }
+    // 括号内只接受数值或单位。
     let main = match s.strip_suffix(')') {
         Some(head) => match head.rsplit_once('(') {
             Some((left, inner)) if !inner.is_empty() && is_simple_metric(inner.trim()) => {
@@ -406,10 +478,41 @@ fn is_strict_numeric_metric(s: &str) -> bool {
         },
         None => s,
     };
-    // Allow a single range/delta separator (`–`, `→`, `->`, or `-` between two numeric metrics).
-    for sep in ["–", "→", "->"] {
+    if main.len() != s.len() && is_iso_date(main) {
+        return false;
+    }
+    for sep in ["–", "—", "→", "->"] {
         if let Some((a, b)) = main.split_once(sep) {
             return is_simple_metric(a.trim()) && is_simple_metric(b.trim());
+        }
+    }
+    // 避免把负号当成区间分隔符。
+    if let Some(pos) = main.as_bytes().iter().enumerate().skip(1).find_map(|(idx, &b)| {
+        (b == b'-' && !matches!(main.as_bytes()[idx - 1], b'/' | b'~' | b'<' | b'>' | b'+' | b'-'))
+            .then_some(idx)
+    }) && is_simple_metric(main[..pos].trim())
+        && is_simple_metric(main[pos + 1..].trim())
+    {
+        return true;
+    }
+    // 区分比值和日期。
+    if main.contains('/') {
+        let mut parts = main.split('/');
+        let (Some(a), Some(b)) = (parts.next(), parts.next()) else { return false };
+        let c = parts.next();
+        if parts.next().is_none() {
+            let at = a.trim();
+            let is_date = c.is_some()
+                && at.len() == 4
+                && (at.starts_with("19") || at.starts_with("20"))
+                && at.bytes().all(|x| x.is_ascii_digit());
+            if !is_date
+                && is_simple_metric(at)
+                && is_simple_metric(b.trim())
+                && c.is_none_or(|x| is_simple_metric(x.trim()))
+            {
+                return true;
+            }
         }
     }
     is_simple_metric(main)
@@ -420,11 +523,21 @@ fn is_simple_metric(s: &str) -> bool {
     if rest.is_empty() {
         return false;
     }
-    // Leading sign / comparator / currency prefixes (at most 2, e.g. `~+` or `+$`).
+    // Optional prose qualifier before a metric (e.g. `over 55 s`, `under 10 ms`).
+    for kw in ["over ", "under ", "about ", "up to "] {
+        if rest.len() > kw.len() && rest.as_bytes()[..kw.len()].eq_ignore_ascii_case(kw.as_bytes()) {
+            rest = rest[kw.len()..].trim_start();
+            break;
+        }
+    }
+    // Leading sign / comparator / currency prefixes (at most 2, e.g. `~+`, `+$`, `±$`).
     for _ in 0..2 {
         let mut chars = rest.chars();
         if let Some(c) = chars.next()
-            && matches!(c, '+' | '-' | '−' | '~' | '≈' | '<' | '>' | '≤' | '≥' | '$' | '€' | '£')
+            && matches!(
+                c,
+                '+' | '-' | '−' | '±' | '~' | '≈' | '<' | '>' | '≤' | '≥' | '$' | '€' | '£' | '¥'
+            )
         {
             rest = chars.as_str().trim_start();
         } else {
@@ -436,17 +549,25 @@ fn is_simple_metric(s: &str) -> bool {
         return false;
     }
     let mut i = 0;
+    let mut dots = 0usize;
     while i < b.len() && (b[i].is_ascii_digit() || matches!(b[i], b',' | b'.' | b'_')) {
+        if b[i] == b'.' {
+            dots += 1;
+        }
         i += 1;
     }
-    // Reject trailing decimal dot like `1.` (`1. Clone repo`).
-    if i > 0 && b[i - 1] == b'.' {
+    // Reject trailing decimal dot like `1.` (`1. Clone repo`) and semver (`1.2.3`).
+    if (i > 0 && b[i - 1] == b'.') || dots >= 2 {
         return false;
     }
+    // Allow a trailing `+` on open-ended estimates like `150–400+ MB`.
+    if i < b.len() && b[i] == b'+' {
+        i += 1;
+    }
     let suffix = rest[i..].trim_start();
-    if suffix.is_empty() {
+    if suffix.is_empty() || suffix == "×" {
         return true;
     }
-    matches!(suffix, "%" | "x" | "×" | "k" | "K" | "M" | "G" | "T" | "s" | "B")
-        || UNITS.contains(&suffix)
+    EXTRA_METRIC_UNITS.iter().any(|u| suffix.eq_ignore_ascii_case(u))
+        || UNITS.iter().any(|u| suffix.eq_ignore_ascii_case(u))
 }

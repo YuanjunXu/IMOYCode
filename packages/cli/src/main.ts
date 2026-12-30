@@ -1,6 +1,6 @@
 import { ensurePluginRuntime } from "@opencode/plugin/runtime"
 import { NodeRuntime, NodeServices } from "@effect/platform-node"
-import { Cause, Effect } from "effect"
+import { Cause, Console, Effect } from "effect"
 import { defaultTeardown, getErrorReported } from "effect/Runtime"
 import { Commands } from "./commands/commands"
 import { Runtime } from "./framework/runtime"
@@ -15,6 +15,7 @@ import { EffectFlock } from "@opencode/util/effect-flock"
 import { Heap } from "./heap"
 import { CpuProfile } from "./cpu-profile"
 import { ShutdownDeadline } from "./shutdown-deadline"
+import { cliDiagnostics } from "./util/diagnostics"
 
 // Keep requests to the local service off any proxy. Bun reads lowercase `no_proxy` alone whenever it is set, so both
 // spellings get the same merged list.
@@ -41,12 +42,9 @@ if (process.env.IMOY_SSH_ASKPASS_PORT) {
 
 let terminated = false
 
-// `service set <key> <value>` and `service set env <name> <value>` carry secrets such as the password or a provider
-// key; keep values out of the logged arguments. Flags and their values may come first, so find the pair anywhere.
-const args = process.argv.slice(2)
-const set = args.findIndex((arg, index) => arg === "service" && args[index + 1] === "set")
-const kept = set === -1 ? args.length : set + (args[set + 2] === "env" ? 4 : 3)
-const loggedArgs = args.map((arg, index) => (index < kept ? arg : "<redacted>"))
+const diagnostics = cliDiagnostics(process.argv.slice(2))
+const loggedCause = (cause: unknown) =>
+  diagnostics.sensitive ? diagnostics.message(Cause.pretty(Cause.isCause(cause) ? cause : Cause.die(cause))) : cause
 
 const Handlers = Runtime.handlers(Commands, {
   $: () => import("./commands/handlers/default"),
@@ -120,10 +118,10 @@ Effect.gen(function* () {
   })
   const runFork = Effect.runForkWith(yield* Effect.context<never>())
   const uncaughtException = (cause: Error, origin: "uncaughtException" | "unhandledRejection") => {
-    runFork(Effect.logError("uncaught exception", { cause, origin }))
+    runFork(Effect.logError("uncaught exception", { cause: loggedCause(cause), origin }))
   }
   const unhandledRejection = (cause: unknown) => {
-    runFork(Effect.logError("unhandled rejection", { cause }))
+    runFork(Effect.logError("unhandled rejection", { cause: loggedCause(cause) }))
   }
   process.on("uncaughtException", uncaughtException)
   process.on("unhandledRejection", unhandledRejection)
@@ -137,14 +135,21 @@ Effect.gen(function* () {
     version: IMOY_VERSION,
     channel: IMOY_CHANNEL,
     local: IMOY_LOCAL,
-    args: loggedArgs,
+    args: diagnostics.args,
   })
-  return yield* Runtime.run(Commands, Handlers, { version: IMOY_VERSION })
+  const command = Runtime.run(Commands, Handlers, { version: IMOY_VERSION })
+  if (!diagnostics.sensitive) return yield* command
+  const output = yield* Console.Console
+  const redacted = Object.assign(Object.create(output), {
+    error: (...items: unknown[]) =>
+      output.error(...items.map((item) => (typeof item === "string" ? diagnostics.message(item) : item))),
+  })
+  return yield* command.pipe(Effect.provideService(Console.Console, redacted))
 }).pipe(
   Effect.catchCause((cause) =>
     Effect.logError("cli process failed", {
-      cause,
-      args: loggedArgs,
+      cause: loggedCause(cause),
+      args: diagnostics.args,
     }).pipe(Effect.andThen(Effect.failCause(cause))),
   ),
   Effect.annotateLogs({ role: "cli" }),
@@ -172,7 +177,7 @@ Effect.gen(function* () {
     Effect.sync(() => {
       if (Cause.hasInterruptsOnly(cause)) return
       if (!getErrorReported(Cause.squash(cause))) return
-      process.stderr.write(Cause.pretty(cause) + "\n")
+      process.stderr.write(diagnostics.message(Cause.pretty(cause)) + "\n")
     }),
   ),
   NodeRuntime.runMain({

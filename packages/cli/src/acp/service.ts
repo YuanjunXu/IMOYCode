@@ -39,12 +39,13 @@ import { ACPCapabilities, type Capabilities } from "./capabilities"
 import type { ACPCatalog } from "./catalog"
 import { ACPChild } from "./child"
 import { ACPClient } from "./client"
-import { configOptions, resolveChange } from "./config-option"
+import { configOptions, modeState, resolveChange } from "./config-option"
 import type { ACPConnection } from "./connection"
 import { ACPDirectories } from "./directories"
 import { ACPError } from "./error"
+import type { SupportedMcpServer } from "./mcp"
 import { ACPReplay } from "./replay"
-import type { ACPSessions, Attached, SupportedMcpServer } from "./sessions"
+import type { ACPSessions, Attached } from "./sessions"
 import type { ACPTurn } from "./turn"
 
 const AuthMethodID = "imoy-login"
@@ -76,8 +77,10 @@ export function make(input: {
   readonly capabilities: Ref.Ref<Capabilities>
   readonly turn: ACPTurn.Interface
 }): Interface {
-  const currentOptions = Effect.fnUntraced(function* (attached: Attached) {
-    return configOptions(yield* input.catalog.get(attached.cwd), yield* Ref.get(attached.selection))
+  const currentState = Effect.fnUntraced(function* (attached: Attached) {
+    const catalog = yield* input.catalog.get(attached.cwd)
+    const selection = yield* Ref.get(attached.selection)
+    return { configOptions: configOptions(catalog, selection), modes: modeState(catalog, selection) }
   })
 
   const withReload = <A>(attached: Attached, attempt: Effect.Effect<A, ACPError.Failure>) => {
@@ -169,7 +172,11 @@ export function make(input: {
         .pipe(Effect.catch(ACPClient.classify))
       const attachment = yield* input.sessions.attach(created, params.cwd, mcpServers)
       unprompted.add(attachment.attached.id)
-      return { sessionId: attachment.attached.id, configOptions: attachment.configOptions }
+      return {
+        sessionId: attachment.attached.id,
+        configOptions: attachment.configOptions,
+        modes: attachment.modes,
+      }
     }),
     loadSession: Effect.fnUntraced(function* (params) {
       const directories = yield* ACPDirectories.parse(params.cwd, params.additionalDirectories)
@@ -183,8 +190,7 @@ export function make(input: {
         attachment.attached,
         yield* Ref.get(input.capabilities),
       ).pipe(
-        Effect.andThen(currentOptions(attachment.attached)),
-        Effect.map((configOptions) => ({ configOptions })),
+        Effect.andThen(currentState(attachment.attached)),
         Effect.onError(() => input.sessions.release(attachment.attached)),
       )
     }),
@@ -244,7 +250,7 @@ export function make(input: {
       const session = yield* getSession(params.sessionId, params.cwd)
       yield* ACPDirectories.activate(input.client, session, directories)
       const attachment = yield* input.sessions.attach(session, session.location.directory, mcpServers)
-      return { configOptions: attachment.configOptions }
+      return { configOptions: attachment.configOptions, modes: attachment.modes }
     }),
     closeSession: Effect.fnUntraced(function* (params) {
       yield* input.turn.close(params.sessionId)
@@ -260,14 +266,18 @@ export function make(input: {
       // Forks inherit the source's grants; replace them with this request's.
       yield* ACPDirectories.activate(input.client, forked, directories)
       const attachment = yield* input.sessions.attach(forked, forked.location.directory, mcpServers)
-      return { sessionId: attachment.attached.id, configOptions: attachment.configOptions }
+      return {
+        sessionId: attachment.attached.id,
+        configOptions: attachment.configOptions,
+        modes: attachment.modes,
+      }
     }),
     setSessionConfigOption: Effect.fnUntraced(function* (params) {
       const attached = yield* input.sessions.require(params.sessionId)
       const value = params.value
       if (typeof value !== "string") return yield* new ACPError.InvalidConfigOptionError({ configId: params.configId })
       yield* withReload(attached, select(attached, params.configId, value))
-      return { configOptions: yield* currentOptions(attached) }
+      return { configOptions: (yield* currentState(attached)).configOptions }
     }),
     setSessionMode: Effect.fnUntraced(function* (params) {
       const attached = yield* input.sessions.require(params.sessionId)

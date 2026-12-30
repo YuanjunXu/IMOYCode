@@ -104,29 +104,25 @@ pub fn pending_label(item: &InboxItem) -> String {
         return item.text.clone();
     }
     let files = item.files.len() + opencode_kit::mention::user_path_attachments(&item.id).len();
-    let quotes = model::user_comments(&item.id)
-        .iter()
-        .filter(|c| matches!(c, PromptComment::Quote(_) | PromptComment::Note(_)))
-        .count();
+    let quotes = model::user_comments(&item.id).len();
     format_counts(false, quotes, files)
 }
 
 /// Extracts text, optional quote/note preview, remaining quote count, and file attachment count
 /// for a queued prompt (`queuedPromptRows`, `packages/app/src/session/composer/queue-machine.ts:855-898`).
 pub(crate) fn row_label(item: &InboxItem) -> RowLabel {
-    let text = collapse_ws(&item.text);
-    let comments = model::user_comments(&item.id);
-    let quotes: Vec<&PromptComment> = comments
-        .iter()
-        .filter(|c| matches!(c, PromptComment::Quote(_) | PromptComment::Note(_)))
-        .collect();
-    let preview = if text.is_empty() { queue_preview(&quotes) } else { None };
-    let extra_quotes = quotes.len().saturating_sub(usize::from(preview.is_some()));
     let files = item.files.len() + opencode_kit::mention::user_path_attachments(&item.id).len();
+    row_label_from_parts(&item.text, &model::user_comments(&item.id), files)
+}
+
+pub(super) fn row_label_from_parts(text: &str, comments: &[PromptComment], files: usize) -> RowLabel {
+    let text = collapse_ws(text);
+    let preview = if text.is_empty() { queue_preview(comments) } else { None };
+    let extra_quotes = comments.len().saturating_sub(usize::from(preview.is_some()));
     RowLabel { text, preview, quotes: extra_quotes, files, comments: comments.len() }
 }
 
-fn queue_preview(comments: &[&PromptComment]) -> Option<Preview> {
+fn queue_preview(comments: &[PromptComment]) -> Option<Preview> {
     for c in comments {
         if let PromptComment::Quote(q) = c {
             let quoted = collapse_ws(&q.text);
@@ -141,6 +137,12 @@ fn queue_preview(comments: &[&PromptComment]) -> Option<Preview> {
             let label = n.title.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(&n.label);
             let comment = Some(collapse_ws(&n.comment)).filter(|s| !s.is_empty());
             return Some(Preview::Note { label: collapse_ws(label), icon: n.icon.clone(), comment });
+        }
+    }
+    for c in comments {
+        if let PromptComment::File(f) = c {
+            let comment = Some(collapse_ws(&f.comment)).filter(|s| !s.is_empty());
+            return Some(Preview::Note { label: f.path.clone(), icon: None, comment });
         }
     }
     None

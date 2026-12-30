@@ -152,6 +152,9 @@ pub(super) fn bundled_probe_version() -> Option<String> {
     if build_channel() == "beta" {
         return None;
     }
+    if !packaged() && std::env::var_os("IMOY_DESKTOP_CLI_DEV").is_some_and(|dir| !dir.is_empty()) {
+        return std::env::var("IMOY_VERSION").ok().filter(|v| !v.is_empty());
+    }
     let bundled = find_bundled_cli(false)?;
     read_bundled_version_file(&bundled)
 }

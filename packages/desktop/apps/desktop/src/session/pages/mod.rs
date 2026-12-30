@@ -684,7 +684,7 @@ impl crate::App {
                     split_older.retain(|m| !t.contains_id(m.id()) && (m.id().is_empty() || seen_new.insert(m.id().to_owned())));
                 }
                 messages.retain(|m| !t.contains_id(m.id()) && (m.id().is_empty() || seen_new.insert(m.id().to_owned())));
-            } else if page.history || stale_cache {
+            } else if page.history || (stale_cache && !cold) {
                 messages.retain(|m| !t.contains_id(m.id()) && (m.id().is_empty() || seen_new.insert(m.id().to_owned())));
             }
             let before_reconcile = t.messages.len();
@@ -738,7 +738,7 @@ impl crate::App {
                 t.bump_structural_rev();
                 from
             } else if stale_cache {
-                if messages.is_empty() { usize::MAX } else { t.merge_from(messages) }
+                if messages.is_empty() { usize::MAX } else { t.merge_missing(messages) }
             } else {
                 match stream_gap {
                     Some(gapped) => { t.merge_caught(messages, gapped); 0 }
@@ -769,19 +769,19 @@ impl crate::App {
         crate::restore::clear_boot_preview(self, &active_srv, id);
         if cold { self.launch.cold_transcripts.remove(id); }
         if rune::Tracked::untracked(&self.unsent).has_unresolved_for_session(id) { self.show_outbox(); }
-        // Seed `History::Expanding` before `land_place` projects rows so `more_above` stays
-        // true across boot preview -> `LATEST` -> `Filling` -> `Idle` without flipping the
-        // `"above"` spacer or row 0's top spacing.
+        // 先保持首行占位，再恢复阅读位置。
         self.schedule_history(page, tx);
-        if (first || cold || had_gap) && self.route == crate::Route::here(id.clone()) { session_view::line_reveal::settle(self, tx); session_view::jump::settle(self, tx); }
-        // A place coming back whose row this page brought lands in this commit
-        // (`session_view::returning`); one still further up waits on for the next.
+        if (first || cold || had_gap) && self.route == crate::Route::here(id.clone()) {
+            session_view::line_reveal::settle(self, tx);
+            if first || cold {
+                session_view::jump::settle(self, tx);
+            } else {
+                session_view::jump::settle_in_place(self, tx);
+            }
+        }
         if !self.land_place(id, tx) { self.timeline_fx.ends.progress(id); }
         if page.history {
-            // A page whose oldest raw server message didn't move strictly earlier (or repeated its
-            // own cursor) stops paging instead of looping (`history-machine.ts` `stalled`). Tracking
-            // raw server `stubs` keeps paging across pages of non-rendered message types (`synthetic`,
-            // `system`, `idle`) and when history re-enters on an already-populated shared transcript.
+            // 用原始消息判断分页是否推进，避免全是隐藏消息时反复请求。
             let id = id.clone();
             if let bridge::ReadOf::Before(sent) = &page.read_of {
                 let oldest = crate::context_window::oldest_position(&page.stubs);

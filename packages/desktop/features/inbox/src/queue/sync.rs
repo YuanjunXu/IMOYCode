@@ -112,10 +112,23 @@ pub fn inbox_landed(host: &mut dyn QueueHost, ty: &str, data: &serde_json::Value
             || (ty == "session.inbox.enqueued"
                 && data["item"]["type"] == "user"
                 && Delivery::parse(&data["item"]["delivery"]) == Some(Delivery::Steer)));
+    // 消息离开队列也可能是已送达，只有明确的取消事件才能补回草稿。
+    let undo_cancelled = if ty == "session.inbox.cancelled" && !id.is_empty()
+        && let Some(queue) = host.queue_ops().get(sid)
+        && (queue.doubted() == Some(id)
+            || matches!(queue.running(), Some((_, Operation::Undo { id: pending, .. })) if pending == id))
+        && !host.transcripts().get(sid).is_some_and(|t| t.contains_id(id))
+    {
+        if queue.doubted() == Some(id) { super::restore::forget_cancelled(id); }
+        step_queue(host, sid, Event::UndoCancelled { id: id.to_owned() });
+        true
+    } else {
+        false
+    };
     // An authoritative server SSE echo confirming an optimistic Requeue or Steer ends the waiting
     // attempt immediately, while `Inbox::apply` stamped a fresh revision so no stale list or late
     // ticket reply can roll it back afterwards.
-    if let Some((attempt, op)) = host.queue_ops().get(sid).and_then(|q| q.running()).map(|(a, o)| (a, o.clone())) {
+    if let Some((attempt, op)) = host.queue_ops().get(sid).and_then(|q| q.running()) {
         let confirmed = match op {
             Operation::Requeue { id: qid } => queued_now && qid == id,
             Operation::Steer { id: sid_op } => steered_now && sid_op == id,
@@ -127,7 +140,7 @@ pub fn inbox_landed(host: &mut dyn QueueHost, ty: &str, data: &serde_json::Value
         }
     }
     sync_queue(host, sid, queued_now.then(|| id.to_owned()));
-    settled || queued_now
+    settled || queued_now || undo_cancelled
 }
 
 /// Merges a server inbox snapshot whose read started at revision `since` into `sid`'s inbox,
@@ -162,6 +175,7 @@ pub fn inbox_listed(host: &mut dyn QueueHost, sid: &str, rows: &[serde_json::Val
     let (dropped, ids) = {
         let inbox = host.inboxes_mut().entry(sid.to_owned()).or_default();
         let pose_was_current = inflight.as_ref().is_some_and(|(_, _, pose)| match pose {
+            AdmittedPose::Removal(_) => false,
             AdmittedPose::Delivery { id, mutation_rev, .. } => {
                 inbox.item_revision(id) == Some(*mutation_rev)
             }
@@ -230,7 +244,7 @@ pub fn inbox_listed(host: &mut dyn QueueHost, sid: &str, rows: &[serde_json::Val
 pub(crate) fn sync_queue(host: &mut dyn QueueHost, sid: &str, show: Option<String>) {
     if let Some(queue) = host.queue_ops().get(sid) {
         let ids = host.inboxes().get(sid).map(|i| i.queued().map(|i| i.id.clone()).collect()).unwrap_or_default();
-        let delivered = queue.doubted().is_some_and(|d| host.transcripts().get(sid).is_some_and(|t| t.messages.iter().any(|m| m.id() == d)));
+        let delivered = queue.doubted().is_some_and(|d| host.transcripts().get(sid).is_some_and(|t| t.contains_id(d)));
         step_queue(host, sid, Event::Synced { ids, delivered, show });
         if host.queue_ops().get(sid).is_some_and(super::machine::Queue::is_prunable)
             && !host.queue_runs().has_session(sid)

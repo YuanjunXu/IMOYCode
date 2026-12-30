@@ -1,6 +1,6 @@
 //! Settings › Experimental (`settings/experimental/experimental.tsx`): Rune's own Readability, Styled menus (macOS) and Snooze tabs; then the host's Developer section (Rewind).
 
-use opencode_i18n::{key, t};
+use opencode_i18n::{I18N, Key, key, t};
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::PopupHost;
 use rune::{El, col};
@@ -17,20 +17,68 @@ use crate::{Settings, list};
 pub enum ServerFlag {
     McpApps,
     HomeMemory,
+    SideThreads,
+    ToolUpdates,
 }
+
+pub(crate) struct FlagRow {
+    pub flag: ServerFlag,
+    pub target: &'static str,
+    control: &'static str,
+    pub title: Key,
+    pub description: Key,
+    pub keywords: &'static str,
+}
+
+pub(crate) const FLAG_ROWS: &[FlagRow] = &[
+    FlagRow {
+        flag: ServerFlag::McpApps,
+        target: "settings-mcp-apps",
+        control: "mcp-apps-switch",
+        title: key!("rune.settings.experimental.row.mcpApps.title"),
+        description: key!("rune.settings.experimental.row.mcpApps.description"),
+        keywords: "mcp apps interactive views ui tools widgets",
+    },
+    FlagRow {
+        flag: ServerFlag::HomeMemory,
+        target: "settings-home-memory",
+        control: "home-memory-switch",
+        title: key!("rune.settings.experimental.row.homeMemory.title"),
+        description: key!("rune.settings.experimental.row.homeMemory.description"),
+        keywords: "home_memory long term memory automatic update",
+    },
+    FlagRow {
+        flag: ServerFlag::SideThreads,
+        target: "settings-side-threads",
+        control: "side-threads-switch",
+        title: key!("rune.settings.experimental.row.sideThreads.title"),
+        description: key!("rune.settings.experimental.row.sideThreads.description"),
+        keywords: "side_threads /btw /side handoff 旁支对话",
+    },
+    FlagRow {
+        flag: ServerFlag::ToolUpdates,
+        target: "settings-tool-updates",
+        control: "tool-updates-switch",
+        title: key!("rune.settings.experimental.row.toolUpdates.title"),
+        description: key!("rune.settings.experimental.row.toolUpdates.description"),
+        keywords: "tool_updates mcp prompt cache 动态工具更新",
+    },
+];
 
 impl ServerFlag {
     pub fn key(self) -> &'static str {
         match self {
             Self::McpApps => "mcp_apps",
             Self::HomeMemory => "home_memory",
+            Self::SideThreads => "side_threads",
+            Self::ToolUpdates => "tool_updates",
         }
     }
 
     pub(crate) fn visible(self, host: &dyn SettingsHost) -> bool {
         match self {
             Self::HomeMemory => cfg!(not(target_arch = "wasm32")),
-            Self::McpApps => host.can_write() && flag_value(host, self).is_some(),
+            Self::McpApps | Self::SideThreads | Self::ToolUpdates => host.can_write() && flag_value(host, self).is_some(),
         }
     }
 }
@@ -123,18 +171,7 @@ pub const PREFERENCES: &[PreferenceRow] = &[
 pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
     let mut rows = preferences::render_rows(s, p, PREFERENCES);
     let mut insert_at = usize::from(rows.first().is_some_and(|(k, _)| *k == "settings-question-composer"));
-    for (flag, target, id, title, description) in [
-        (
-            ServerFlag::McpApps, "settings-mcp-apps", "mcp-apps-switch",
-            t!("rune.settings.experimental.row.mcpApps.title"),
-            t!("rune.settings.experimental.row.mcpApps.description"),
-        ),
-        (
-            ServerFlag::HomeMemory, "settings-home-memory", "home-memory-switch",
-            t!("rune.settings.experimental.row.homeMemory.title"),
-            t!("rune.settings.experimental.row.homeMemory.description"),
-        ),
-    ] {
+    for &FlagRow { flag, target, control: id, title, description, .. } in FLAG_ROWS {
         if !flag.visible(s) {
             continue;
         }
@@ -142,11 +179,11 @@ pub fn view<H: SettingsHost + PopupHost + 'static>(s: &H, p: &Pal) -> El {
         let description = match value {
             None => t!("rune.settings.experimental.flagUnavailable"),
             Some(_) if !s.can_write() => t!("rune.jobs.readOnly"),
-            Some(_) => description,
+            Some(_) => I18N.text(description),
         };
         let control = crate::switch_with_disabled(p, id, value.unwrap_or(false), !s.can_write())
             .on_press(move |host: &mut H| toggle_flag(host, flag));
-        let row = crate::setting(p, target, title, description, control);
+        let row = crate::setting(p, target, I18N.text(title), description, control);
         rows.insert(insert_at, (target, row));
         insert_at += 1;
     }

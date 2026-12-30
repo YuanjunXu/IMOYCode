@@ -11,7 +11,7 @@
 //! another checksum and another security directory paid the price of a seen file (25-48 ms).
 
 /// The thin exe's own version: raise it when `src/main.rs` changes what it does.
-const THIN_VERSION: &str = "1.1.2";
+const THIN_VERSION: &str = "1.1.3";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -29,7 +29,9 @@ fn main() {
         println!("cargo:rerun-if-env-changed=CROSS_COMPILE");
     }
     // No console window and no console host, as for the one-file exe (apps/desktop/build.rs).
-    if env("IMOY_RUNE_BUILD_CHANNEL").is_some_and(|c| c != "local") || env("PROFILE").as_deref() == Some("release") {
+    if env("IMOY_RUNE_BUILD_CHANNEL").is_some_and(|c| c != "local")
+        || env("PROFILE").as_deref() == Some("release")
+    {
         println!("cargo:rustc-link-arg-bin=opencode-desktop-thin=/SUBSYSTEM:WINDOWS");
         println!("cargo:rustc-link-arg-bin=opencode-desktop-thin=/ENTRY:mainCRTStartup");
     }
@@ -38,11 +40,21 @@ fn main() {
         println!("cargo:rustc-link-arg-bin=opencode-desktop-thin=/STACK:8388608");
         println!("cargo:rustc-link-arg-bin=opencode-desktop-thin=/Brepro");
     }
-    let title = env("IMOY_RUNE_WINDOW_TITLE").unwrap_or_else(|| win_install::default_name(env("IMOY_RUNE_BUILD_CHANNEL").as_deref()).into());
+    let title = env("IMOY_RUNE_WINDOW_TITLE").unwrap_or_else(|| {
+        win_install::default_name(env("IMOY_RUNE_BUILD_CHANNEL").as_deref()).into()
+    });
     let dir = std::path::PathBuf::from(env("CARGO_MANIFEST_DIR").unwrap_or_default());
-    let icon = dir.join(if env("IMOY_RUNE_BUILD_CHANNEL").as_deref() == Some("stable") { "../desktop/assets/icon-prod/icon.ico" } else { "../desktop/assets/icon-dev/icon.ico" });
+    let icon = dir.join(
+        if env("IMOY_RUNE_BUILD_CHANNEL").as_deref() == Some("stable") {
+            "../desktop/assets/icon-prod/icon.ico"
+        } else {
+            "../desktop/assets/icon-dev/icon.ico"
+        },
+    );
     let manifest = dir.join("../desktop/assets/windows/app.manifest");
-    let resources = win_install::resources::Resources::new(&icon, &manifest, win_install::EXE, THIN_VERSION).names(&title, &title, win_install::PUBLISHER);
+    let resources =
+        win_install::resources::Resources::new(&icon, &manifest, win_install::EXE, THIN_VERSION)
+            .names(&title, &title, win_install::PUBLISHER);
     if let Err(e) = win_install::resources::embed(&resources) {
         panic!("{e}");
     }

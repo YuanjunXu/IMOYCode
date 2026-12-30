@@ -141,8 +141,6 @@ pub trait QueueHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
     fn composer_paths(&self) -> &[PathAttachment];
     /// Restores path attachments back onto the composer (e.g. when admission fails).
     fn extend_composer_paths(&mut self, paths: Vec<PathAttachment>);
-    /// Appends file and path attachments onto the composer (e.g. undo / failed edit merge).
-    fn extend_composer_attachments(&mut self, files: Vec<Attachment>, paths: Vec<PathAttachment>);
     /// Replaces staged composer file and path attachments (e.g. edit load/restore).
     fn set_composer_attachments(&mut self, files: Vec<Attachment>, paths: Vec<PathAttachment>);
     /// Selection context items currently staged on the composer.
@@ -169,9 +167,8 @@ pub trait QueueHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
     fn set_parked_draft(&mut self, session: &str, draft: machine::Draft) {
         let _ = (session, draft);
     }
-    /// Merges text and attachments into the saved/parked draft of a non-shown `session`.
-    fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
-        let _ = (session, text, files, paths);
+    fn merge_parked_draft(&mut self, session: &str, draft: machine::Draft) {
+        let _ = (session, draft);
     }
     /// Encodes current composer mentions into wire fields for confirming an edited queued prompt.
     fn edit_wire(&self) -> EditWire;
@@ -405,10 +402,9 @@ pub fn undo_queued(host: &mut dyn QueueHost, session: &str, id: &str) {
     let Some(item) = host.inboxes().get(session).and_then(|i| i.items.iter().find(|i| i.id == id)).cloned() else { return };
     #[cfg(target_arch = "wasm32")]
     rewrite_bridge::cancel_for_session(host, session, Some(&item.id));
-    let files = model::user_files(&item.id);
-    let files = if files.is_empty() { item.files } else { files.to_vec() };
+    let draft = edit::queued_draft(&item);
     let (shell, now) = (host.composer_shell(), host.clock());
-    step_queue(host, session, Event::UndoRequested { id: item.id, text: item.text, files, shell, now });
+    step_queue(host, session, Event::UndoRequested { id: item.id, draft, shell, now });
 }
 
 /// A row dropped in a new place: the queue is rewritten in `ids`' order (`reorder.requested`).
@@ -449,6 +445,7 @@ pub fn step_queue(host: &mut dyn QueueHost, session: &str, event: Event) {
     for effect in effects {
         let Some(effect) = edit::apply_draft_effect(host, session, effect) else { continue };
         match effect {
+            Effect::OfferUndo(snapshot) => host.offer_undo_removed(session, std::sync::Arc::unwrap_or_clone(snapshot)),
             Effect::Rollback(pose) => run::apply_rollback(host, session, pose),
             Effect::Run { attempt, operation } => run::run_queue_op(host, session, attempt, operation),
             Effect::Abort { attempt } => host.queue_runs().abort(session, attempt),
@@ -463,7 +460,7 @@ pub fn step_queue(host: &mut dyn QueueHost, session: &str, event: Event) {
             ),
             Effect::Reverted => host.toast_say(opencode_i18n::t!("session.queue.reverted").into(), String::new()),
             Effect::UndoShell => host.toast_say(opencode_i18n::t!("session.queue.undoShell").into(), String::new()),
-            Effect::Load(_) | Effect::Park(_) | Effect::Resume(_) | Effect::Restore(_) | Effect::Merge { .. } => {}
+            Effect::Load(_) | Effect::Park(_) | Effect::Resume(_) | Effect::Restore(_) | Effect::Merge(_) => {}
         }
     }
     let now_busy = host.queue_ops().get(session).is_some_and(machine::Queue::busy);
@@ -482,9 +479,24 @@ pub fn queue_settled(host: &mut dyn QueueHost, session: &str, attempt: u32, resu
     if a != attempt {
         return;
     }
+    let conflict = matches!(&result, Err(Some(e)) if matches!(&e.kind,
+        opencode_kit::wire_error::WireKind::Status { status: 409, tag: Some(tag), .. } if tag == "Session.InboxConflictError"));
+    if matches!(active, Operation::Remove { .. } | Operation::Undo { .. } | Operation::Delete { .. })
+        && (conflict || host.transcripts().get(session).is_some_and(|t| t.contains_id(active.id())))
+    {
+        let had_inbox = prompt_delivered(host, session, active.id()).is_some();
+        step_queue(host, session, Event::NoOp { attempt, now });
+        prompt_delivered_landed(host, session, active.id(), had_inbox);
+        host.on_peer_touch();
+        host.toast_say(
+            opencode_i18n::t!("rune.sendFailed.alreadySent.title").into(),
+            opencode_i18n::t!("rune.sendFailed.alreadySent.description").into(),
+        );
+        after_settle(host, session, tx);
+        return;
+    }
     let why = result.err();
-    if why.is_none() {
-        let mut removed_for_undo = None;
+    if why.is_none() || matches!(active, Operation::Undo { receipt: machine::CancelReceipt::Confirmed, .. }) {
         match &active {
             Operation::Steer { id } | Operation::Requeue { id } => {
                 let target = if matches!(active, Operation::Steer { .. }) { Delivery::Steer } else { Delivery::Queue };
@@ -494,29 +506,20 @@ pub fn queue_settled(host: &mut dyn QueueHost, session: &str, attempt: u32, resu
                 }
             }
             Operation::Remove { id } | Operation::Undo { id, .. } | Operation::Delete { id } => {
-                if let Some(inbox) = host.inboxes_mut().get_mut(session) {
-                    let at = inbox.queued().position(|i| i.id == *id).unwrap_or(0);
-                    let item = inbox.remove(id);
-                    if item.as_ref().is_some_and(|i| i.delivery == Delivery::Queue) && matches!(active, Operation::Undo { .. }) {
-                        dismiss_row(host, session, tx.as_deref_mut());
-                    }
-                    if let (Some(item), false) = (item, matches!(active, Operation::Undo { .. })) {
-                        let files = model::user_files(&item.id);
-                        let files = if files.is_empty() { item.files } else { files.to_vec() };
-                        let payload = model::inbox_payload(&item.id);
-                        removed_for_undo = Some(Removed { text: item.text, files, delivery: item.delivery, payload, at });
-                    }
+                if let Some(item) = host.inboxes_mut().get_mut(session).and_then(|i| i.remove(id))
+                    && item.delivery == Delivery::Queue && matches!(active, Operation::Undo { .. })
+                {
+                    dismiss_row(host, session, tx.as_deref_mut());
                 }
             }
             Operation::Edit(_) | Operation::First { .. } | Operation::Reorder { .. } => {}
         }
-        if let Some(removed) = removed_for_undo { host.offer_undo_removed(session, removed); }
         if let Operation::Remove { id } | Operation::Undo { id, .. } | Operation::Delete { id } = &active {
             // The HTTP reply is final even without an SSE echo. Succeeded can pump the outbox.
             if let Some(sf) = host.send_failed_mut() {
                 send_failed::drop_cancelled(sf, session, id);
             }
-            model::set_user_files(id, Vec::new());
+            restore::forget_cancelled(id);
         }
         if host.is_fixture() && let Operation::Steer { id } = &active { host.on_steered(session, id); }
         host.on_peer_touch();

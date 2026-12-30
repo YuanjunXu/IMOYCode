@@ -173,6 +173,7 @@ pub(super) fn icon_button_face(
         .radius(4.0)
         .hover(p.hover)
         .press(p.pressed)
+        .preserve_focus_on_press(true)
         .child(
             el().key("ink")
                 .transition(rune::Transition::none())
@@ -315,6 +316,7 @@ pub(super) fn steer_button_face(
         .radius(4.0)
         .hover(p.hover)
         .press(p.pressed)
+        .preserve_focus_on_press(true)
         .child(steer_ink)
         .child(marker(format!("steer-{index}")));
     if busy {

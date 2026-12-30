@@ -161,6 +161,15 @@ fn request_paste(s: &App, require_focused: bool, tx: &mut Tx) {
     });
 }
 
+pub(crate) fn request_paste_plain(s: &App, require_focused: bool, tx: &mut Tx) {
+    let draft = paste_target(s);
+    tx.read_clipboard(move |s: &mut App, content, tx| {
+        if can_paste_in(s, &draft, require_focused) {
+            attachments::paste_plain(s, content.text(), tx);
+        }
+    });
+}
+
 /// Whether the composer targeted by `draft` is still mounted and eligible to receive an async paste.
 pub(crate) fn can_paste_in(s: &App, draft: &Option<String>, require_focused: bool) -> bool {
     s.composer_mounted()
@@ -170,16 +179,14 @@ pub(crate) fn can_paste_in(s: &App, draft: &Option<String>, require_focused: boo
         && paste_target(s) == *draft
 }
 
-/// The composer's own paste: files and media attach, text lands at the caret.
+/// 优先处理文件和媒体，普通文本按大小决定粘贴方式。
 fn paste(s: &mut App, content: &ClipboardContent, draft: Option<String>, require_focused: bool, tx: &mut Tx) {
     if !can_paste_in(s, &draft, require_focused) {
         return;
     }
-    // Shell mode (`!`) and rich-text Office pastes only paste plain text, never files/images.
+    // Shell 不附加文件，Office 的预览图不应覆盖正文。
     if s.composer_shell_mode() || attachments::is_rich_text_paste(content) {
-        if let Some(fb) = FallbackText::from_content(content) {
-            fb.apply(s, tx);
-        }
+        attachments::paste_text(s, content, tx);
         return;
     }
     match attachments::paste_immediate_outcome(s, content) {
@@ -194,14 +201,12 @@ fn paste(s: &mut App, content: &ClipboardContent, draft: Option<String>, require
         }
         attachments::PasteOutcome::Unhandled => {}
     }
-    let fallback = FallbackText::from_content(content);
-
     #[cfg(not(target_arch = "wasm32"))]
     {
         if let Some(format @ (_, mime, _)) = clipboard_media(content.offered_types()) {
             // Hex offers a transcript alongside lazy audio. Use the text paste from
             // `packages/app/src/composer/editor/interaction.ts` before requesting audio we can't send.
-            match fallback {
+            match FallbackText::from_content(content) {
                 Some(text) if mime.starts_with("audio/") && !s.attachment_input().audio => text.apply(s, tx),
                 fallback => read_named_media(format, draft, require_focused, fallback, tx),
             }
@@ -228,14 +233,13 @@ fn paste(s: &mut App, content: &ClipboardContent, draft: Option<String>, require
         }
         #[cfg(target_os = "windows")]
         if crate::session::composer::win_clipboard::has_dib() {
+            let fallback = FallbackText::from_content(content);
             crate::session::composer::win_clipboard::spawn(s, draft, require_focused, fallback, tx);
             return;
         }
     }
 
-    if let Some(fb) = fallback {
-        fb.apply(s, tx);
-    }
+    attachments::paste_text(s, content, tx);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

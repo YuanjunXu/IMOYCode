@@ -1,19 +1,16 @@
 import { isDeepStrictEqual } from "node:util"
-import type { McpServer, SessionConfigOption } from "@agentclientprotocol/sdk"
+import type { SessionConfigOption, SessionModeState } from "@agentclientprotocol/sdk"
 import type { OpenCodeClient, OpenCodeEvent } from "@opencode/client/effect"
 import { Goal } from "@opencode/schema/goal"
-import { Mcp } from "@opencode/schema/mcp"
 import type { Model } from "@opencode/schema/model"
 import type { Session } from "@opencode/schema/session"
-import { FSUtil } from "@opencode/util/fs-util"
 import { Cause, Deferred, Effect, Exit, Queue, Ref, Scope, Stream } from "effect"
 import type { ACPCatalog, Catalog } from "./catalog"
 import { ACPClient } from "./client"
-import { availableCommands, configOptions, type Change, type Selection } from "./config-option"
+import { availableCommands, configOptions, currentMode, modeState, type Change, type Selection } from "./config-option"
 import { ACPConnection } from "./connection"
 import { ACPError } from "./error"
-
-export type SupportedMcpServer = Exclude<McpServer, { readonly type: "acp" | "sse" }>
+import { ACPMcp, type SupportedMcpServer } from "./mcp"
 
 export type Attached = {
   readonly id: Session.ID
@@ -26,7 +23,10 @@ export interface Interface {
     session: Session.Info,
     cwd: string,
     mcpServers: readonly SupportedMcpServer[],
-  ) => Effect.Effect<{ readonly attached: Attached; readonly configOptions: SessionConfigOption[] }, ACPError.Failure>
+  ) => Effect.Effect<
+    { readonly attached: Attached; readonly configOptions: SessionConfigOption[]; readonly modes: SessionModeState },
+    ACPError.Failure
+  >
   readonly detach: (sessionID: string) => Effect.Effect<void>
   readonly release: (attached: Attached) => Effect.Effect<void>
   readonly require: (sessionID: string) => Effect.Effect<Attached, ACPError.SessionNotFoundError>
@@ -38,17 +38,13 @@ export interface Interface {
 
 type Entry = {
   readonly attached: Attached
+  readonly mcp?: ACPMcp.Owner
   readonly scope: Scope.Closeable
   readonly selected: Queue.Queue<Change>
   /** The selection the server last reported, which a switch to the same value leaves alone without an echo. */
   confirmed: Selection
   /** This adapter's switches whose echo has not arrived, oldest first. */
   readonly pending: Change[]
-}
-
-type McpState = {
-  readonly servers: Map<string, Mcp.ServerConfig>
-  readonly registered: Map<string, Mcp.ServerConfig>
 }
 
 const GoalMeta = "opencode/goal"
@@ -63,8 +59,8 @@ export const make = Effect.fnUntraced(function* (input: {
 }) {
   const scope = yield* Effect.scope
   const sessions = new Map<string, Entry>()
-  // Outlives entries so re-attaching does not re-add servers.
-  const mcpBySession = new Map<string, McpState>()
+  const mcp = ACPMcp.make(input.client)
+  yield* Scope.addFinalizer(scope, mcp.close)
   const connected = yield* Deferred.make<void>()
 
   // Subscribe before any attach so a switch right after `sessions.set` reaches the session.
@@ -78,7 +74,7 @@ export const make = Effect.fnUntraced(function* (input: {
         event.type === "location.shutdown",
     ),
     Stream.runForEach((event) => {
-      if (event.type === "location.shutdown") return Effect.sync(() => shutdown(event.location?.directory))
+      if (event.type === "location.shutdown") return Effect.sync(() => mcp.shutdown(event.location?.directory))
       const entry = sessions.get(event.data.sessionID)
       if (!entry) return Effect.void
       if (event.type === "session.renamed")
@@ -122,15 +118,6 @@ export const make = Effect.fnUntraced(function* (input: {
       Effect.forkScoped,
     )
 
-  // A Location shutdown drops the MCP servers added to it, so they are added again before the next prompt.
-  const shutdown = (directory: string | undefined) => {
-    const target = directory === undefined ? undefined : FSUtil.resolve(directory)
-    sessions.forEach((entry, sessionID) => {
-      if (target === undefined || FSUtil.resolve(entry.attached.cwd) === target)
-        mcpBySession.get(sessionID)?.registered.clear()
-    })
-  }
-
   // Echoes arrive in switch order, so a matched echo also settles this adapter's earlier switches of the same kind,
   // and while one of them is in flight it, not the echo, decides the selection.
   const echoed = (entry: Entry, change: Change) =>
@@ -151,68 +138,57 @@ export const make = Effect.fnUntraced(function* (input: {
 
   const changed = Effect.fnUntraced(function* (attached: Attached, previous: Catalog, next: Catalog, patch: Selection) {
     const selection = yield* Ref.getAndUpdate(attached.selection, (current) => ({ ...current, ...patch }))
-    const options = configOptions(next, { ...selection, ...patch })
+    const patched = { ...selection, ...patch }
+    const options = configOptions(next, patched)
     if (!isDeepStrictEqual(options, configOptions(previous, selection))) {
       yield* input.connection.sessionUpdate({
         sessionId: attached.id,
         update: { sessionUpdate: "config_option_update", configOptions: options },
       })
     }
-    if (!isDeepStrictEqual(next.commands, previous.commands)) yield* sendCommands(attached.id, next)
+    const mode = currentMode(next, patched)
+    if (mode !== currentMode(previous, selection)) {
+      yield* input.connection.sessionUpdate({
+        sessionId: attached.id,
+        update: { sessionUpdate: "current_mode_update", currentModeId: mode },
+      })
+    }
+    if (!isDeepStrictEqual(next.commands, previous.commands) || !isDeepStrictEqual(next.skills, previous.skills))
+      yield* sendCommands(attached.id, next)
   })
 
-  const registerMcp = (attached: Attached, servers: readonly SupportedMcpServer[]) =>
-    Effect.suspend(() => {
-      const mcp = mcpBySession.get(attached.id) ?? { servers: new Map(), registered: new Map() }
-      mcpBySession.set(attached.id, mcp)
-      servers.forEach((server) => mcp.servers.set(server.name, mcpConfig(server)))
-      return Effect.forEach(
-        [...mcp.servers],
-        ([name, config]) =>
-          Effect.suspend(() => {
-            if (isDeepStrictEqual(mcp.registered.get(name), config)) return Effect.void
-            mcp.registered.set(name, config)
-            return input.client.experimental.mcp
-              .add({ server: name, location: { directory: attached.cwd }, config })
-              .pipe(
-                Effect.catch(ACPClient.classify),
-                Effect.onError(() => Effect.sync(() => mcp.registered.delete(name))),
-                Effect.uninterruptible,
-              )
-          }),
-        { concurrency: "unbounded", discard: true },
-      )
-    })
+  const registerMcp = (entry: Entry, servers: readonly SupportedMcpServer[]) =>
+    entry.mcp ? mcp.register(entry.mcp, servers, () => sessions.get(entry.attached.id) === entry) : Effect.void
 
   const remove = (sessionID: string, entry: Entry) =>
     Effect.suspend(() => {
-      if (sessions.get(sessionID) === entry) {
-        sessions.delete(sessionID)
-        mcpBySession.delete(sessionID)
-      }
-      return Scope.close(entry.scope, Exit.void)
-    })
+      if (sessions.get(sessionID) !== entry) return Effect.void
+      sessions.delete(sessionID)
+      return entry.mcp ? mcp.release(entry.mcp) : Effect.void
+    }).pipe(Effect.ensuring(Scope.close(entry.scope, Exit.void)))
 
   return {
     attach: Effect.fn("cli.acp.sessions.attach")(function* (session, cwd, mcpServers) {
       yield* Deferred.await(connected)
       const current = yield* input.catalog.get(cwd)
+      const selection = yield* Ref.make<Selection>({ model: session.model, modeID: session.agent })
+      const selected = yield* Queue.unbounded<Change>()
+      // 同一会话重新连接时，仅复用原目录的注册。
+      const replaced = sessions.get(session.id)
       const entry: Entry = {
-        attached: {
-          id: session.id,
-          cwd,
-          selection: yield* Ref.make<Selection>({ model: session.model, modeID: session.agent }),
-        },
+        attached: { id: session.id, cwd, selection },
+        mcp: ACPMcp.owner(cwd, replaced?.mcp, mcpServers),
         scope: Scope.forkUnsafe(scope),
-        selected: yield* Queue.unbounded<Change>(),
+        selected,
         confirmed: { model: session.model, modeID: session.agent },
         pending: [],
       }
-      // Swap synchronously so concurrent attaches of one ID cannot both keep a scope.
-      const replaced = sessions.get(session.id)
       sessions.set(session.id, entry)
-      if (replaced) yield* Scope.close(replaced.scope, Exit.void)
-      yield* registerMcp(entry.attached, mcpServers).pipe(Effect.onError(() => remove(session.id, entry)))
+      if (replaced) {
+        yield* Scope.close(replaced.scope, Exit.void)
+        if (replaced.mcp && replaced.mcp !== entry.mcp) yield* mcp.release(replaced.mcp)
+      }
+      yield* registerMcp(entry, mcpServers).pipe(Effect.onError(() => remove(session.id, entry)))
       const responded = yield* ACPConnection.Responded
       // `changes` replays the latest catalog, so a reload since `current` still pushes.
       // One fold keeps catalog and selection consistent.
@@ -226,15 +202,18 @@ export const make = Effect.fnUntraced(function* (input: {
           Stream.runFoldEffect(
             () => current,
             (previous, step) => {
+              if (step.catalog === previous) return Effect.succeed(previous)
               const next = step.catalog ?? previous
               return changed(entry.attached, previous, next, step.patch).pipe(Effect.ignore, Effect.as(next))
             },
           ),
         )
       }).pipe(Effect.ignore, Effect.forkIn(entry.scope))
+      const initial = yield* Ref.get(entry.attached.selection)
       return {
         attached: entry.attached,
-        configOptions: configOptions(current, yield* Ref.get(entry.attached.selection)),
+        configOptions: configOptions(current, initial),
+        modes: modeState(current, initial),
       }
     }),
     detach: Effect.fn("cli.acp.sessions.detach")(function* (sessionID) {
@@ -281,7 +260,9 @@ export const make = Effect.fnUntraced(function* (input: {
       )
     }),
     restoreMcp: Effect.fnUntraced(function* (attached) {
-      if (mcpBySession.has(attached.id)) yield* registerMcp(attached, [])
+      const entry = sessions.get(attached.id)
+      if (entry?.attached !== attached || !entry.mcp || !mcp.needsRestore(entry.mcp)) return
+      yield* registerMcp(entry, [])
     }),
   } satisfies Interface
 })
@@ -306,22 +287,6 @@ function holds(selection: Selection, change: Change) {
 /** The value `selection` has for the setting `change` switches. */
 function field(selection: Selection, change: Change): Selection {
   return "model" in change ? { model: selection.model } : { modeID: selection.modeID }
-}
-
-function mcpConfig(server: SupportedMcpServer) {
-  if ("type" in server) {
-    return new Mcp.RemoteConfig({
-      type: "remote",
-      url: server.url,
-      headers: Object.fromEntries(server.headers.map((header) => [header.name, header.value])),
-      oauth: false,
-    })
-  }
-  return new Mcp.LocalConfig({
-    type: "local",
-    command: [server.command, ...server.args],
-    environment: Object.fromEntries(server.env.map((entry) => [entry.name, entry.value])),
-  })
 }
 
 export * as ACPSessions from "./sessions"

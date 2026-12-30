@@ -7,6 +7,7 @@ import { Env } from "../env"
 import { ServiceConfig } from "./service-config"
 import { start } from "./standalone"
 import { errorMessage } from "../util/error"
+import { diagnosticUrl } from "../util/diagnostics"
 
 export type Args = {
   readonly server?: string
@@ -44,7 +45,7 @@ export const resolve = Effect.fn("cli.server-connection.resolve")(function* (arg
     })
     if (health.version !== IMOY_VERSION)
       process.stderr.write(
-        `Warning: Server at ${endpoint.url} has version ${health.version}; this client is ${IMOY_VERSION}. Continuing anyway.\n`,
+        `Warning: Server at ${diagnosticUrl(endpoint.url)} has version ${health.version}; this client is ${IMOY_VERSION}. Continuing anyway.\n`,
       )
     return { endpoint } satisfies Resolved
   }
@@ -55,7 +56,7 @@ export const resolve = Effect.fn("cli.server-connection.resolve")(function* (arg
   const mismatch = args.mismatch ?? "ignore"
   const options = yield* ServiceConfig.options({ checkVersion: mismatch !== "ignore" })
   if (args.autostart === false) {
-    const endpoint = yield* Service.discover({ ...options, version: undefined })
+    const endpoint = yield* Service.discover(options)
     if (!endpoint) return { endpoint: yield* start(), standalone: true } satisfies Resolved
     return { endpoint, service: managedService(options) } satisfies Resolved
   }
@@ -80,7 +81,7 @@ function managedService(options: EnsureOptions) {
 export const shutdownPersistentPty = Effect.fn("cli.server-connection.shutdown-persistent-pty")(function* (
   options: EnsureOptions,
 ) {
-  const endpoint = yield* Service.discover({ ...options, version: undefined })
+  const endpoint = yield* Service.discover({ file: options.file })
   if (!endpoint) return
   const client = OpenCode.make({ baseUrl: endpoint.url, headers: Service.headers(endpoint) })
   yield* Effect.tryPromise(() => client.experimental.persistentPty.shutdown())
@@ -92,27 +93,30 @@ const resolveManaged = Effect.fnUntraced(function* (options: EnsureOptions, mism
 
   const compatible = yield* Service.discover(options)
   if (compatible !== undefined) return compatible
-  const existing = yield* Service.discover({ ...options, version: undefined })
+  const existing = yield* Service.discover({ file: options.file })
   if (existing !== undefined)
     return yield* Effect.fail(new Error("Background server version does not match this client"))
   return yield* Service.ensure(options)
 })
 
 function connectError(endpoint: Endpoint, cause: unknown) {
+  const url = diagnosticUrl(endpoint.url)
+  const detail = url === endpoint.url ? { cause } : undefined
   if (isUnauthorizedError(cause)) {
     return new Error(
       endpoint.auth === undefined
-        ? `Server at ${endpoint.url} requires a password; set IMOY_PASSWORD`
-        : `Server at ${endpoint.url} rejected the password`,
-      { cause },
+        ? `Server at ${url} requires a password; set IMOY_PASSWORD`
+        : `Server at ${url} rejected the password`,
+      detail,
     )
   }
   if (cause instanceof ClientError && cause.reason === "Transport")
-    return new Error(`Could not reach server at ${endpoint.url}: ${errorMessage(cause.cause ?? cause)}`, { cause })
-  return new Error(
-    `Server at ${endpoint.url} did not provide a compatible V2 health response: ${errorMessage(cause)}`,
-    { cause },
-  )
+    return new Error(
+      `Could not reach server at ${url}` + (detail ? ": " + errorMessage(cause.cause ?? cause) : ""),
+      detail,
+    )
+  const message = `Server at ${url} did not provide a compatible V2 health response`
+  return new Error(message + (detail ? ": " + errorMessage(cause) : ""), detail)
 }
 
 export * as ServerConnection from "./server-connection"

@@ -12,7 +12,7 @@ const ID: &str = "per_story_permission";
 const VARIANTS: &[(&str, usize)] = &[
     ("Bash", 0), ("Long list", 1), ("No description", 2), ("Long command", 3),
     ("Queued", 4), ("Automation", 5), ("Long script", 6), ("Once only", 7), ("No target", 8),
-    ("File read", 9), ("Tool arguments", 10),
+    ("File read", 9), ("Tool arguments", 10), ("Internal API", 11),
 ];
 const KEYS: &[Trigger] = &[
     replay(open),
@@ -86,6 +86,14 @@ fn ask_soon(s: &mut App) {
         10 => json!({
             "id": ID, "sessionID": sid, "action": "github_create_issue", "resources": ["*"], "save": ["*"],
             "metadata": { "input": { "repository": "acme/lumen", "title": "Fix reconnect backoff" } }
+        }),
+        11 => json!({
+            "id": ID, "sessionID": sid, "action": "opencode_api",
+            "resources": ["POST /api/session/ses_example/prompt"], "save": ["POST /api/session/*/prompt"],
+            "metadata": { "input": {
+                "method": "POST", "url": "opencode:///api/session/ses_example/prompt",
+                "directory": "/work/demo", "body": "{\"text\":\"检查构建结果\"}"
+            } }
         }),
         _ => json!({ "id": ID, "sessionID": sid, "action": action, "resources": resources, "save": resources }),
     };

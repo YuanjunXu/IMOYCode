@@ -85,7 +85,7 @@ pub struct State {
     pub timeline: timeline::State,
     /// A project's own pages.
     pub project: project::State,
-    pub flags: [experimental::FlagState; 2],
+    pub flags: [experimental::FlagState; experimental::FLAG_ROWS.len()],
 }
 
 impl State {

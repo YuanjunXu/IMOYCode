@@ -99,7 +99,7 @@ it.live("updates the global shell without replacing unrelated JSONC", () =>
   }),
 )
 
-it.live("sets and clears global memory and MCP flags without replacing unrelated JSONC", () =>
+it.live("sets and clears the global mcp_apps flag without replacing unrelated JSONC", () =>
   Effect.gen(function* () {
     const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-config-mcp-apps-")))
     const global = path.join(tmp.path, "global")
@@ -116,45 +116,23 @@ it.live("sets and clears global memory and MCP flags without replacing unrelated
       ),
     )
     const server = yield* startServer(global)
-    const patch = (experimental: { mcp_apps?: boolean | null; home_memory?: boolean | null }) =>
+    const patch = (mcp_apps: boolean | null) =>
       Effect.promise(() =>
         fetch(new URL("/api/experimental/config", server.base), {
           method: "PATCH",
           headers: { ...server.headers, "content-type": "application/json" },
-          body: JSON.stringify({ experimental }),
+          body: JSON.stringify({ experimental: { mcp_apps } }),
         }),
       )
 
-    const reloadFlags = () =>
-      Effect.promise(async () => {
-        const reload = await fetch(new URL("/api/location/reload", server.base), {
-          method: "POST",
-          headers: server.headers,
-        })
-        expect(reload.status).toBe(204)
-        const response = await fetch(new URL("/api/experimental/flag", server.base), { headers: server.headers })
-        return response.json()
-      })
-
-    expect((yield* patch({ mcp_apps: true, home_memory: false })).status).toBe(204)
-    expect(yield* reloadFlags()).toMatchObject({ data: { home_memory: false, mcp_apps: true } })
+    expect((yield* patch(true)).status).toBe(204)
     expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).toContain("// keep this comment")
-    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({
-      subagent_depth: 2,
-      mcp_apps: true,
-      home_memory: false,
-    })
+    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({ subagent_depth: 2, mcp_apps: true })
 
-    expect((yield* patch({ mcp_apps: false })).status).toBe(204)
+    expect((yield* patch(false)).status).toBe(204)
     expect((yield* readConfigDoc(server, config))?.info.experimental?.mcp_apps).toBe(false)
 
-    expect((yield* readConfigDoc(server, config))?.info.experimental?.home_memory).toBe(false)
-    expect((yield* patch({ home_memory: true })).status).toBe(204)
-    expect(yield* reloadFlags()).toMatchObject({ data: { home_memory: true, mcp_apps: false } })
-    expect((yield* readConfigDoc(server, config))?.info.experimental).toMatchObject({ mcp_apps: false, home_memory: true })
-
-    expect((yield* patch({ mcp_apps: null, home_memory: null })).status).toBe(204)
-    expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).not.toContain("home_memory")
+    expect((yield* patch(null)).status).toBe(204)
     expect(yield* Effect.promise(() => fs.readFile(config, "utf8"))).not.toContain("mcp_apps")
     expect((yield* readConfigDoc(server, config))?.info.experimental?.subagent_depth).toBe(2)
   }),

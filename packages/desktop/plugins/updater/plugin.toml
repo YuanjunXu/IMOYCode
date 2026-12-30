@@ -14,7 +14,7 @@ name = "releaseNotes"
 [[stores]]
 name = "autoCheck"
 
-# Opt-in: install downloaded updates automatically when IMOY quits (opencode#66501).
+# Install downloaded updates on quit by default on stable Windows builds (opencode#66501).
 [[stores]]
 name = "installOnQuit"
 

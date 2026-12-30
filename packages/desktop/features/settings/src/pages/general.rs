@@ -7,7 +7,6 @@ use std::borrow::Cow;
 
 use opencode_i18n::{key, t};
 use opencode_ui::focus::FocusExt;
-use opencode_ui::help::FEEDBACK_URL;
 use opencode_ui::keymap::Bind;
 use opencode_ui::palette::Pal;
 use opencode_ui::popup::PopupHost;
@@ -344,11 +343,8 @@ fn help_feedback_link_face(p: &Pal) -> El {
 /// link rests underlined in `text-muted` and shifts to `text-base` on hover/focus.
 #[inline(never)]
 fn help_feedback_link<H: SettingsHost + 'static>(p: &Pal) -> El {
-    let link = help_feedback_link_face(p);
-    if FEEDBACK_URL.trim().is_empty() {
-        return link.opacity(0.5).disabled(true);
-    }
-    link.on_press(|s: &mut H, tx: &mut Tx| crate::open_external(s, FEEDBACK_URL, tx))
+    const ISSUES_URL: &str = "https://github.com/YuanjunXu/IMOYCode/issues";
+    help_feedback_link_face(p).on_press(|s: &mut H, tx: &mut Tx| crate::open_external(s, ISSUES_URL, tx))
 }
 
 #[inline(never)]

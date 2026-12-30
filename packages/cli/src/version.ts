@@ -1,4 +1,5 @@
 import pkg from "../package.json"
+import upstream from "../../../engine/upstream.json"
 import { Option, Schema } from "effect"
 
 declare const IMOY_VERSION: string
@@ -27,3 +28,4 @@ export {
   highlights as IMOY_HIGHLIGHTS,
 }
 export const IMOY_LOCAL = channel === "local"
+export const IMOY_ENGINE = upstream.tag

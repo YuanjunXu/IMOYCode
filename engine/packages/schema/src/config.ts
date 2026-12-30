@@ -1,6 +1,6 @@
 export * as Config from "./config.js"
 
-import { Schema } from "effect"
+import { Record, Schema } from "effect"
 import { ephemeral, inventory } from "./event.js"
 import { Permission } from "./permission.js"
 import { AbsolutePath, optional } from "./schema.js"
@@ -129,13 +129,18 @@ const AgentPatch = Schema.Struct({
   model: Schema.NullOr(ConfigModel.Short).pipe(optional),
 })
 
+const ExperimentalPatch = Schema.Struct({
+  home_memory: Schema.NullOr(Schema.Boolean).pipe(optional),
+  mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
+  side_threads: Schema.NullOr(Schema.Boolean).pipe(optional),
+  tool_updates: Schema.NullOr(Schema.Boolean).pipe(optional),
+})
+export const writableFlags = Record.keys(ExperimentalPatch.fields)
+
 export const Patch = Schema.Struct({
   shell: Schema.NullOr(Schema.String).pipe(optional),
   agents: Schema.Record(Schema.NonEmptyString, AgentPatch).pipe(optional),
-  experimental: Schema.Struct({
-    home_memory: Schema.NullOr(Schema.Boolean).pipe(optional),
-    mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
-  }).pipe(optional),
+  experimental: ExperimentalPatch.pipe(optional),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
 

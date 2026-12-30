@@ -14,6 +14,7 @@ import { discoverPluginRuntimeSpecifiers, pluginRuntimeLoaderCode } from "@openc
 import { buildAppArchive } from "./app-assets"
 import { verifyArtifact, verifySimulationGraph } from "./verify-artifact"
 import { resolveOpencodePty } from "./opencode-pty"
+import { buildWindowsPty } from "./windows-pty"
 import { resolveRipgrep } from "./ripgrep"
 import { NativeArch } from "@opencode/script/native-arch"
 import { bundledModelsSnapshot, modelsSnapshotPlugin } from "../../../engine/packages/core/script/models-snapshot"
@@ -26,8 +27,6 @@ const outdir = path.resolve(
 )
 if (outdir === dir) throw new Error("--outdir must not be the package directory")
 process.chdir(dir)
-
-await rm(outdir, { recursive: true, force: true })
 
 const singleFlag = process.argv.includes("--single")
 const baselineFlag = process.argv.includes("--baseline")
@@ -73,6 +72,15 @@ const targets =
         })
       : allTargets
 if (!targets.length) throw new Error(`Unknown build target: ${requestedTarget}`)
+if (process.argv.includes("--source-pty")) {
+  if (targets.length !== 1 || targets[0].os !== "win32" || targets[0].arch !== "x64") {
+    throw new Error("--source-pty requires a single Windows x64 target")
+  }
+  if (!process.env.IMOY_PTY_BIN && !process.env.IMOY_SIGNED_HELPERS_DIR) {
+    process.env.IMOY_PTY_BIN = await buildWindowsPty()
+  }
+}
+await rm(outdir, { recursive: true, force: true })
 
 // Bun 1.4.4 skips native packages for the other libc by default, but the musl targets need them.
 if (!skipInstall)

@@ -194,10 +194,13 @@ pub fn unfold_if_hidden(s: &mut dyn FindHost, sid: &str, row_key: &str, end_byte
 /// Scrolls the timeline to bring the lit match into view, unfolding its user bubble if needed.
 pub fn seek_active(s: &mut dyn FindHost, tx: &mut Tx) {
     let Some(sid) = s.active_session_id().map(str::to_owned) else { return };
-    let Some((row_key, end_byte)) = s
+    let Some((row_key, start_byte, end_byte)) = s
         .find()
         .lit()
-        .map(|(h, local)| (h.key.to_string(), h.ranges[local].last().map_or(0, |r| r.end)))
+        .and_then(|(h, local)| {
+            let ranges = &h.ranges[local];
+            Some((h.key.to_string(), ranges.first()?.start, ranges.last()?.end))
+        })
     else {
         return;
     };
@@ -211,6 +214,14 @@ pub fn seek_active(s: &mut dyn FindHost, tx: &mut Tx) {
     // `<ScrollView>` (`virtualizer.tsx:1182-1190`), so `root.querySelector("[data-session-title]")`
     // returns null (`inset = 0`).
     tx.scroll_center_in_instant(&scroll_key, &row_key);
+    if let Some(id) = row_key.strip_prefix("u-")
+        && (!s.fold_user_messages() || s.expanded().contains(&session_view::fold::key(id)))
+        && let Some(t) = s.transcript(&sid)
+        && let Some(Message::User { text, .. }) = t.hot_index_of(id).and_then(|i| t.messages.get(i))
+        && let Some(chunk) = session_view::timeline::user_chunk_key(id, text, start_byte)
+    {
+        tx.scroll_center_highlight_in_instant(&scroll_key, chunk, ACTIVE_KEY);
+    }
     if let (Some([_, top, _, _]), Some([_, page_y, _, page_h])) = (s.timeline_view_rect(), s.timeline_page_rect()) {
         // Official `search-controller.ts:303-308` places the active text range's vertical midpoint
         // (`Range::getBoundingClientRect()`) at the centre of the full scroll viewport

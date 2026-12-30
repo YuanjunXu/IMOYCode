@@ -5,5 +5,13 @@
   "copyMessage": "复制消息",
   "duration.seconds": "{{count}} 秒",
   "duration.minutesSeconds": "{{minutes}} 分钟 {{seconds}} 秒",
-  "category.session": "会话"
+  "category.session": "会话",
+  "thread.description": "单独提问，不写入主会话。开启旁支后，用 /btw 查看历史。",
+  "thread.followUp": "继续追问…",
+  "thread.label": "/btw · 旁支对话",
+  "thread.history": "旁支对话",
+  "thread.empty": "暂无旁支对话。在 /btw 后输入问题即可开始。",
+  "thread.delete": "删除旁支对话",
+  "thread.tip": "可以让旁支把建议交给主会话。发送前会请你确认。",
+  "thread.dismiss": "关闭提示"
 }

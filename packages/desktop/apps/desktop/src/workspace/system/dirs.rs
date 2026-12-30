@@ -98,6 +98,14 @@ pub fn official() -> Vec<PathBuf> {
     Vec::new()
 }
 
+/// Windows 本地安装包早于正式版。只在正式版首次建库时提供旧库作为导入源，
+/// 不改变各渠道的写入目录，也不让隔离运行读取用户目录。
+#[cfg(windows)]
+pub(crate) fn local_profile() -> Option<PathBuf> {
+    let app = app()?;
+    (app.id() == "imoy-desktop.stable").then(|| app.sibling(APP_ID).data().join("imoy.sqlite"))
+}
+
 /// The browser and office engines' folders (installed versions, profiles, sockets), shared
 /// with every Rune app: beside this app's, so `RUNE_DIRS_ROOT` moves them too.
 #[cfg(not(target_arch = "wasm32"))]

@@ -75,6 +75,7 @@ export function permissionLabel(option: PermissionOption): string {
 }
 
 export { permissionAlwaysLines }
+export { canSavePermission } from "../util/permission"
 
 function permissionReply(
   sessionID: string,

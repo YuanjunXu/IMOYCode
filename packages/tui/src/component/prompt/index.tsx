@@ -27,7 +27,7 @@ import { useEvent } from "../../context/event"
 import { editorSelectionKey, useEditorContext, type EditorSelection } from "../../context/editor"
 import { normalizePromptContent, openEditor } from "../../editor"
 import { useExit } from "../../context/exit"
-import { expandPromptInputPastedText, realignPromptInputMentions } from "../../prompt/mention"
+import { expandPromptInputPastedText, realignPromptInputMentions, typedSkillMentions } from "../../prompt/mention"
 import { parseSlashHead } from "../../prompt/parse"
 import { createStore, produce, unwrap } from "solid-js/store"
 import {
@@ -35,6 +35,7 @@ import {
   keepPromptMedia,
   promptMediaDirectory,
   promptServer,
+  removePrompt,
   usePromptHistory,
   type ChipData,
   type PromptFile,
@@ -113,6 +114,13 @@ export type PromptProps = {
     normal?: string[]
     shell?: string[]
   }
+  accent?: RGBA
+  agentLabel?: string
+  placeholder?: string
+  /** Available pane width when rendered inside a split pane. */
+  width?: number
+  /** Omits the duplicate directory path and footer hints inside a docked side panel. */
+  compact?: boolean
 }
 
 export type PromptRef = {
@@ -1296,17 +1304,25 @@ export function Prompt(props: PromptProps) {
     if (!trimmed && (!props.sessionID || store.mode === "shell" || delivery === "queue"))
       return delivery === "steer" ? (await props.onEmptySubmit?.()) === true : false
     const exitWord = trimmed === "exit" || trimmed === "quit" || trimmed === ":q"
-    const inputText = expandTrackedPastedText(
-      store.prompt.text,
-      input.extmarks.getAllForTypeId(promptPartTypeId).flatMap((extmark) => {
-        const ref = store.extmarkToPart.get(extmark.id)
-        if (ref?.type !== "pasted") return []
-        const part = store.prompt.pasted[ref.index]
-        if (!part) return []
-        return [{ start: extmark.start, end: extmark.end, text: part.text }]
-      }),
-      renderer.widthMethod,
-    )
+    const currentMode = store.mode
+    // Scan the visible prompt before expanding paste chips so pasted examples don't attach skills.
+    const typedSkills =
+      currentMode === "shell" || !store.prompt.text.includes("@")
+        ? []
+        : typedSkillMentions(
+            store.prompt,
+            (data.location.skill.list(currentLocation.ref) ?? []).map((skill) => skill.id),
+            renderer.widthMethod,
+          ).map((skill) => ({ id: Skill.ID.make(skill.id), mention: skill.mention }))
+    const entry = {
+      ...store.prompt,
+      skills: typedSkills.length ? [...(store.prompt.skills ?? []), ...typedSkills] : store.prompt.skills,
+      mode: currentMode,
+    }
+    const expanded = entry.pasted.length
+      ? expandPromptInputPastedText(entry, entry.pasted, renderer.widthMethod)
+      : entry
+    const inputText = expanded.text
     const slash = argumentSlash(inputText, keymapCommands())
     if (delivery === "queue" && (store.mode === "shell" || exitWord || slash)) {
       toast.show({ message: "This prompt cannot be queued", variant: "warning" })
@@ -1331,9 +1347,9 @@ export function Prompt(props: PromptProps) {
       toast.show({ message: "Editor context cannot be queued", variant: "warning" })
       return false
     }
-    const agent = local.agent.current()
+    const agent = local.agent.current(props.sessionID)
     if (!agent) return false
-    const selection = local.model.selection()
+    const selection = local.model.selection(props.sessionID)
     if (!selection) {
       void promptModelWarning()
       return false
@@ -1352,14 +1368,11 @@ export function Prompt(props: PromptProps) {
       return false
     }
 
-    // Snapshot the composer and clear it synchronously, before the first await.
-    // Everything below reads the snapshot: text typed while a request is in
-    // flight lands in the already-empty composer and survives, and prompt
-    // history records exactly what was submitted instead of the live store
-    // (which may have absorbed mid-flight typing). Failure paths restore the
-    // snapshot unless the user has started typing something new.
-    const currentMode = store.mode
-    const entry = { ...store.prompt, mode: currentMode }
+    // Keep the folded draft for history and recovery. Server commands receive only the arguments.
+    const commandPrefix = slashHead && isCommand ? inputText.slice(0, slashHead.end + 1) : ""
+    const submitted = commandPrefix
+      ? removePrompt({ ...expanded, pasted: [] }, { ...emptyPrompt(), text: commandPrefix }, 0, renderer.widthMethod)
+      : expanded
     if (trimmed) {
       resetComposer()
       props.onSubmit?.()
@@ -1486,14 +1499,19 @@ export function Prompt(props: PromptProps) {
     // Files history or the stash kept as local paths are sent as the bytes read now, never as this machine's paths.
     const localServer = terminalEnvironment.localServer === true
     const server = richMedia() ? promptServer(client.url) : undefined
-    const kept = entry.files?.some((file) => isKeptAttachment(file, localServer, server))
-      ? await readKeptAttachments(entry.files, localServer, server)
+    const kept = submitted.files?.some((file) => isKeptAttachment(file, localServer, server))
+      ? await readKeptAttachments(submitted.files, localServer, server)
       : undefined
     if (kept?.unreadable.length)
       toast.show({
         message: `Could not read ${kept.unreadable.join(", ")} again, so the prompt was sent without ${kept.unreadable.length === 1 ? "it" : "them"}`,
         variant: "warning",
       })
+    const attachments = {
+      files: promptFilesForServer(kept?.files ?? submitted.files, localServer, promptMediaDirectory(paths.state)),
+      agents: submitted.agents,
+      skills: submitted.skills?.length ? submitted.skills : undefined,
+    }
     if (currentMode === "shell") {
       move.startSubmit()
       const send = () => client.api.session.shell({ sessionID: target, command: inputText })
@@ -1509,10 +1527,8 @@ export function Prompt(props: PromptProps) {
         return client.api.session.command({
           sessionID: target,
           name: slashHead.name,
-          text: slashHead.arguments,
-          files: promptFilesForServer(kept?.files ?? entry.files, localServer, promptMediaDirectory(paths.state)),
-          agents: entry.agents,
-          skills: entry.skills?.length ? entry.skills : undefined,
+          text: submitted.text,
+          ...attachments,
           delivery,
         })
       }
@@ -1551,9 +1567,7 @@ export function Prompt(props: PromptProps) {
         .prompt({
           sessionID: target,
           text: inputText,
-          files: promptFilesForServer(kept?.files ?? entry.files, localServer, promptMediaDirectory(paths.state)),
-          agents: entry.agents,
-          skills: entry.skills?.length ? entry.skills : undefined,
+          ...attachments,
           delivery,
           gate: newSession?.gate,
           // Commit the captured selection after earlier admissions, including
@@ -1741,21 +1755,21 @@ export function Prompt(props: PromptProps) {
       const failed = error && locationKey(error.location) === locationKey(location)
       if (loading && !failed) return previous
 
-      const agent = local.agent.current()
-      const model = local.model.parsed()
+      const agent = local.agent.current(props.sessionID)
+      const model = local.model.parsed(props.sessionID)
       return {
         agentLabel: agent ? Locale.titlecase(agent.id) : undefined,
         agentColor: agent ? local.agent.color(agent.id) : undefined,
         modelLabel: model.model,
         providerLabel: model.provider,
-        variant: local.model.variant.current(),
+        variant: local.model.variant.current(props.sessionID),
       }
     },
     {
       agentLabel: undefined,
       agentColor: undefined,
-      modelLabel: local.model.parsed().model,
-      providerLabel: local.model.parsed().provider,
+      modelLabel: local.model.parsed(props.sessionID).model,
+      providerLabel: local.model.parsed(props.sessionID).provider,
       variant: undefined,
     },
   )
@@ -1763,11 +1777,11 @@ export function Prompt(props: PromptProps) {
   // models, so only a model it serves loads them.
   const limits = useUsageLimits()
   createEffect(() => {
-    const selected = local.model.current()
+    const selected = local.model.current(props.sessionID)
     if (selected && limits.served(selected.providerID) && limits.info() === undefined) limits.load()
   })
   const limit = createMemo(() => {
-    const selected = local.model.current()
+    const selected = local.model.current(props.sessionID)
     const model = limits
       .models()
       .find((item) => item.providerID === selected?.providerID && item.id === selected?.modelID)
@@ -1778,9 +1792,11 @@ export function Prompt(props: PromptProps) {
     if (store.mode === "shell")
       // The new designs' interactive color matches the first agent's, so shell takes the second categorical color.
       return newDesigns() ? (theme.categorical[1] ?? theme.categorical[0])[400] : theme.text.action.primary.selected
-    return promptDisplay().agentColor ?? theme.border.base
+    return props.accent ?? promptDisplay().agentColor ?? theme.border.base
   })
-  const agentLabel = createMemo(() => (store.mode === "shell" ? "Shell" : promptDisplay().agentLabel))
+  const agentLabel = createMemo(() =>
+    store.mode === "shell" ? "Shell" : (props.agentLabel ?? promptDisplay().agentLabel),
+  )
   const animateMetadata = !revealedPromptMetadata.has(local)
   const metadataAnimationsEnabled = () => animationsEnabled() && animateMetadata
   const agentMetaAlpha = createFadeIn(() => !!agentLabel(), metadataAnimationsEnabled)
@@ -1796,10 +1812,11 @@ export function Prompt(props: PromptProps) {
     if (agentLabel()) revealedPromptMetadata.add(local)
   })
   const borderHighlight = createMemo(() => tint(theme.border.base, highlight(), agentMetaAlpha()))
+  const paneWidth = () => props.width ?? dimensions().width
   const footerInput = () => ({
     sessionID: props.sessionID,
     mode: store.mode,
-    showDetails: store.interrupt === 0 || dimensions().width >= 80,
+    showDetails: !props.compact && (store.interrupt === 0 || paneWidth() >= 80),
   })
 
   const placeholderText = createMemo(() => {
@@ -1808,14 +1825,17 @@ export function Prompt(props: PromptProps) {
         if (!shell().length) return undefined
         return `Run a command… "${shell()[store.placeholder % shell().length]}"`
       }
+      if (props.placeholder) return props.placeholder
       if (!list().length) return undefined
       return `Ask anything… "${list()[store.placeholder % list().length]}"`
     })()
     if (!value) return undefined
-    const width = dimensions().width < 44 ? dimensions().width - 5 : Math.min(75, dimensions().width - 4) - 5
+    const available = paneWidth()
+    const width = available < 44 ? available - 5 : Math.min(75, available - 4) - 5
     return Locale.takeWidth(value, Math.max(1, width)).trimEnd()
   })
   const footerLocation = createMemo(() => {
+    if (props.compact) return
     if (!props.sessionID) {
       // No session yet: show where the next session will be created.
       return currentLocation.ref ?? data.location.default()
@@ -1878,8 +1898,8 @@ export function Prompt(props: PromptProps) {
           }}
         >
           <box
-            paddingLeft={dimensions().width < 44 ? 1 : 2}
-            paddingRight={dimensions().width < 44 ? 1 : 2}
+            paddingLeft={paneWidth() < 44 ? 1 : 2}
+            paddingRight={paneWidth() < 44 ? 1 : 2}
             paddingTop={1}
             flexShrink={0}
             backgroundColor={promptBg()}
@@ -2159,7 +2179,7 @@ export function Prompt(props: PromptProps) {
                     <Show when={locationLabelDisplay()} fallback={<text />}>
                       {(location) => (
                         <text
-                          id="prompt.footer.location"
+                          id={props.compact ? undefined : "prompt.footer.location"}
                           fg={locationActions.hovered() ? theme.text.base : theme.text.muted}
                           wrapMode="none"
                           truncate

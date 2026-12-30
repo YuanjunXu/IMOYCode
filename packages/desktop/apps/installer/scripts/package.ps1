@@ -1,6 +1,6 @@
 # Builds IMOY (Rune)'s Windows artifacts into -Out:
 #
-#   IMOY-<version>-windows-<arch>.tar.zst    the install folder (IMOY.exe, IMOY.dll,
+#   IMOY-<version>-windows-<arch>.tar.zst    the install folder (IMOY.exe, IMOY.dll, Uninstall.exe,
 #                                                     i18n/ non-English locales, the toasts' icon, the licences), the updater's windows-<arch>-zst target
 #   IMOY-<version>-windows-<arch>.zip        legacy DEFLATE zip of the same folder (windows-<arch> target)
 #   IMOY-<version>-windows-<arch>-setup.exe  the setup, with the .tar.zst payload embedded
@@ -164,12 +164,12 @@ if ($Payload) {
             if ($LASTEXITCODE -ne 0) { throw 'the release build failed' }
             # Always build the thin loader cleanly without PGO instrumentation (`release.ps1` restores
             # CARGO_TARGET_<TRIPLE>_RUSTFLAGS in its finally block).
-            if ($thin) { Invoke-Cargo (@('build') + $profileFlags + @('-p', 'opencode-desktop-thin', '--target', $triple)) }
+            Invoke-Cargo (@('build') + $profileFlags + @('-p', 'opencode-desktop-thin', '--target', $triple))
             # release.ps1 always names the target, so the app is under target/<triple>/ even when native.
             $appBin = if ($cross) { $bin } else { Join-Path $target "$triple/$profileDir" }
         } else {
             $thin = $false
-            Invoke-Cargo (@('build', '-p', 'opencode-desktop') + $flags)
+            Invoke-Cargo (@('build', '-p', 'opencode-desktop', '-p', 'opencode-desktop-thin') + $flags)
             $appBin = $bin
         }
     } finally {
@@ -191,8 +191,12 @@ if ($Payload) {
     }
     New-Item -ItemType Directory $stage | Out-Null
     $exe = Join-Path $stage 'IMOY.exe'
+    # The launcher also provides the uninstall entry for one-file builds and updater archives.
+    $launcher = Join-Path $appBin 'opencode-desktop-thin.exe'
+    $uninstaller = Join-Path $stage 'Uninstall.exe'
+    Copy-Item $launcher $uninstaller
     if ($thin) {
-        Copy-Item (Join-Path $appBin 'opencode-desktop-thin.exe') $exe
+        Copy-Item $launcher $exe
         Copy-Item (Join-Path $appBin 'opencode_desktop_app.dll') (Join-Path $stage 'IMOY.dll')
     } else {
         Copy-Item (Join-Path $appBin 'opencode-desktop.exe') $exe
@@ -271,7 +275,8 @@ if ($Payload) {
         if ($isRelease -and $symbols) {
             Copy-Item (Join-Path $appBin $(if ($thin) { 'opencode_desktop_app.pdb' } else { 'opencode_desktop.pdb' })) $Out
         }
-        $stagedFiles = @(if ($thin) { $exe, (Join-Path $stage 'IMOY.dll') } else { $exe })
+        $stagedFiles = @($exe, $uninstaller)
+        if ($thin) { $stagedFiles += (Join-Path $stage 'IMOY.dll') }
         foreach ($file in $stagedFiles) {
             $hash = (Get-FileHash -Algorithm SHA256 $file).Hash.ToLowerInvariant()
             '{0}  {1}  {2:N0} bytes' -f $hash, (Split-Path -Leaf $file), (Get-Item $file).Length
