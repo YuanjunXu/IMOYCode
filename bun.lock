@@ -510,6 +510,20 @@
         "@opencode/plugin": "^2.0.27 || ^0.0.0-dev",
       },
     },
+    "packages/plugins/model-reasoning": {
+      "name": "@imoycode/plugin-model-reasoning",
+      "version": "0.1.0",
+      "devDependencies": {
+        "@imoycode/engine": "workspace:*",
+        "@opencode/plugin": "workspace:*",
+        "@tsconfig/bun": "catalog:",
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
+      "peerDependencies": {
+        "@opencode/plugin": "^2.7.0",
+      },
+    },
     "packages/plugins/s3-artifacts": {
       "name": "@opencode/plugin-s3-artifacts",
       "version": "2.6.7",
@@ -1026,6 +1040,8 @@
     "@imoy/design": ["@imoy/design@workspace:packages/design"],
 
     "@imoycode/engine": ["@imoycode/engine@workspace:engine"],
+
+    "@imoycode/plugin-model-reasoning": ["@imoycode/plugin-model-reasoning@workspace:packages/plugins/model-reasoning"],
 
     "@isaacs/fs-minipass": ["@isaacs/fs-minipass@4.0.1", "", { "dependencies": { "minipass": "^7.0.4" } }, "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w=="],
 
